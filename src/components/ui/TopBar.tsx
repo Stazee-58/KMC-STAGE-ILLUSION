@@ -74,10 +74,10 @@ export function TopBar() {
           type="button"
           onClick={() => setIdeaModalOpen(true)}
           className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-500/50 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500 hover:text-slate-950 active:scale-[0.98]"
-          title="Viết ý tưởng để AI tự build đạo cụ 3D chuẩn vật lý"
+          title="KMC AI Studio: Tạo đạo cụ 3D, so sánh 3 phương án & Trợ lý AI sửa trực tiếp"
         >
           <Sparkle size={14} weight="duotone" />
-          AI Ý tưởng
+          AI Studio
         </button>
       </div>
 

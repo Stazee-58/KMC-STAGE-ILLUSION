@@ -21,10 +21,15 @@ export type IllusionArchetype =
   | 'sub_trunk'
   | 'levitation_table'
   | 'vanishing_cage'
-  | 'teleport_cabinet';
+  | 'teleport_cabinet'
+  | 'origami_box'
+  | 'modern_art'
+  | 'guillotine_stage'
+  | 'twin_teleport';
 
 export type DoorStyle = 'single_left' | 'double_wing' | 'acrylic_window';
 export type BaseStyle = 'legs' | 'wheeled_plinth';
+export type SpeedProfile = 'dramatic' | 'standard' | 'flash';
 
 export interface IllusionBlueprintSpec {
   archetype: IllusionArchetype;
@@ -37,6 +42,10 @@ export interface IllusionBlueprintSpec {
   doorStyle: DoorStyle;
   baseStyle: BaseStyle;
   addCurtainRig: boolean;
+  speedProfile: SpeedProfile;
+  customWidthCm?: number;
+  customHeightCm?: number;
+  customDepthCm?: number;
   slideDistanceCm: number; // 30..56
   liftHeightCm: number;    // 50..95
   bladeCount: number;      // 2..6
@@ -64,6 +73,17 @@ export interface IdeaBuildResult {
   spec: IllusionBlueprintSpec;
   verification: IdeaBuildVerification;
   engineeringNotes: string[];
+  performanceScript: string[];
+  sightlineTips: string[];
+  sourceEngine?: 'parametric' | 'llm_hybrid' | 'llm_generative';
+}
+
+export interface DesignVariantOption {
+  id: 'standard' | 'touring' | 'grand_show';
+  badge: string;
+  title: string;
+  subtitle: string;
+  result: IdeaBuildResult;
 }
 
 export const ARCHETYPE_META: Record<
@@ -110,12 +130,48 @@ export const ARCHETYPE_META: Record<
     shortLabel: 'Tủ dịch chuyển',
     description: 'Tủ cao có bánh xe, cửa 2 cánh đối xứng & khoang lưng đứng Black Art.',
   },
+  origami_box: {
+    label: 'Hộp Origami gập & đâm kiếm',
+    shortLabel: 'Hộp Origami',
+    description: 'Hộp vuông nhỏ gọn trên bánh xe có nắp gập và khe đâm 3 kiếm xuyên tầng trên.',
+  },
+  modern_art: {
+    label: 'Xuyên thân Modern Art',
+    shortLabel: 'Modern Art',
+    description: 'Tủ cắt thân trên trượt lệch sang mặt bàn trống bên phải đầy kịch tính.',
+  },
+  guillotine_stage: {
+    label: 'Máy chém sân khấu lớn',
+    shortLabel: 'Máy chém lớn',
+    description: 'Tháp dẫn hướng cao 2m, gông cổ 2 mảnh mở đóng & lưỡi dao thép rơi rãnh tách biệt.',
+  },
+  twin_teleport: {
+    label: 'Tủ đôi dịch chuyển 2 bên',
+    shortLabel: 'Tủ đôi 2 bên',
+    description: 'Cặp 2 tủ sân khấu đồng bộ đặt cách nhau 92cm, dịch chuyển tức thời từ trái sang phải.',
+  },
 };
 
 export const IDEA_EXAMPLES: Array<{ label: string; prompt: string }> = [
   {
     label: 'Cắt đôi nằm ngang',
     prompt: 'Bàn ảo thuật cắt đôi người nằm ngang cho diễn viên cao 1m68, gỗ MDF đỏ sân khấu, lưỡi dao thép tách đôi 44cm',
+  },
+  {
+    label: 'Hộp Origami 3 kiếm',
+    prompt: 'Hộp Origami gập siêu gọn có 3 kiếm thép xuyên tầng trên cho nữ diễn viên 1m60, bánh xe khóa, màu đỏ đô',
+  },
+  {
+    label: 'Modern Art trượt thân',
+    prompt: 'Đạo cụ Modern Art cắt thân trên trượt sang mặt bàn trống 46cm cho người cao 1m65, sơn đen nhám viền nhôm',
+  },
+  {
+    label: 'Máy chém sân khấu 2m',
+    prompt: 'Máy chém sân khấu Guillotine cao 2m với lưỡi dao thép lớn rơi dứt khoát và gông cổ 2 mảnh, gỗ nâu sẫm',
+  },
+  {
+    label: 'Tủ đôi dịch chuyển 2 bên',
+    prompt: 'Cặp tủ đôi dịch chuyển 2 bên sân khấu cho diễn viên 1m70, cửa 2 cánh đối xứng xanh hoàng gia, tốc độ nhanh',
   },
   {
     label: 'Hộp đâm 6 kiếm thép',
@@ -173,9 +229,17 @@ export function parseIdeaPrompt(rawPrompt: string): IllusionBlueprintSpec {
   const prompt = rawPrompt.trim();
   const n = normalizeVi(prompt);
 
-  // 1. Detect Archetype (8 full architectures)
+  // 1. Detect Archetype (12 full architectures)
   let archetype: IllusionArchetype = 'mirror_production';
-  if (/(cat doi|cua nguoi|cua doi|nam ngang|tach doi|sawing|two boxes)/.test(n)) {
+  if (/(origami|hop gap|ep phang|thu gon|sieu gon)/.test(n)) {
+    archetype = 'origami_box';
+  } else if (/(modern art|xuyen than|truot than|ban cat ngang|ban trong)/.test(n)) {
+    archetype = 'modern_art';
+  } else if (/(may chem|guillotine|cat dau|chopper|gong co|dao roi)/.test(n)) {
+    archetype = 'guillotine_stage';
+  } else if (/(tu doi|2 tu|hai tu|cap tu|2 ben san khau|twin|song song)/.test(n)) {
+    archetype = 'twin_teleport';
+  } else if (/(cat doi|cua nguoi|cua doi|nam ngang|tach doi|sawing|two boxes)/.test(n)) {
     archetype = 'sawing_horizontal';
   } else if (
     /(dam\s+(?:\d+\s+)?(?:thanh\s+)?kiem|xuyen\s+(?:\d+\s+)?kiem|luoi kiem|sword|blade box|dam xuyen|\bkiem\b)/.test(
@@ -185,7 +249,7 @@ export function parseIdeaPrompt(rawPrompt: string): IllusionBlueprintSpec {
     archetype = 'sword_box';
   } else if (/(long\s|long sat|long chim|long bien mat|cage|vanishing cage)/.test(n)) {
     archetype = 'vanishing_cage';
-  } else if (/(dich chuyen|teleport|tu xuat hien|tu 2 canh|tu doi|appearance cabinet)/.test(n)) {
+  } else if (/(dich chuyen|teleport|tu xuat hien|tu 2 canh|appearance cabinet)/.test(n)) {
     archetype = 'teleport_cabinet';
   } else if (/(zig|3 tang|cat 3|truot giua|tu dung|tu 3 khoang)/.test(n)) {
     archetype = 'zigzag_vertical';
@@ -199,9 +263,9 @@ export function parseIdeaPrompt(rawPrompt: string): IllusionBlueprintSpec {
     archetype = 'zigzag_vertical';
   }
 
-  // 2. Performer height
+  // 2. Performer height & explicit custom dimensions WxHxD
   let performerHeightCm = 165;
-  const meterMatch = n.match(/1\s*[m.,]\s*(\d{2})/);
+  const meterMatch = n.match(/(?:cao|nguoi|tro ly|dien vien|ca si)?\s*1\s*[m.,]\s*(\d{2})/);
   const cmMatch = n.match(/(1[4-8]\d)\s*cm/);
   const bareHeightMatch = n.match(/(?:cao|nguoi|tro ly|dien vien|ca si)[^0-9]{0,10}(1[4-8]\d)/);
   if (meterMatch) {
@@ -212,7 +276,24 @@ export function parseIdeaPrompt(rawPrompt: string): IllusionBlueprintSpec {
     performerHeightCm = clamp(parseInt(bareHeightMatch[1], 10), 145, 185);
   }
 
-  // 3. Distances & blades
+  let customWidthCm: number | undefined;
+  let customHeightCm: number | undefined;
+  let customDepthCm: number | undefined;
+  const dimTriple = n.match(/(\d{2,3})\s*[x×]\s*(\d{2,3})\s*[x×]\s*(\d{2,3})/);
+  if (dimTriple) {
+    customWidthCm = clamp(parseInt(dimTriple[1], 10), 70, 260);
+    customHeightCm = clamp(parseInt(dimTriple[2], 10), 70, 240);
+    customDepthCm = clamp(parseInt(dimTriple[3], 10), 50, 160);
+  } else {
+    const wMatch = n.match(/(?:dai|rong|ngang)\s*(\d{2,3})\s*cm/);
+    const dMatch = n.match(/(?:sau)\s*(\d{2,3})\s*cm/);
+    const h2m = n.match(/cao\s*2\s*m/);
+    if (wMatch) customWidthCm = clamp(parseInt(wMatch[1], 10), 70, 260);
+    if (dMatch) customDepthCm = clamp(parseInt(dMatch[1], 10), 50, 160);
+    if (h2m) customHeightCm = 202;
+  }
+
+  // 3. Distances, blades & speed profile
   let slideDistanceCm = 44;
   const slideMatch = n.match(/(?:truot|tach|keo)[^0-9]{0,12}(\d{2})/);
   if (slideMatch) slideDistanceCm = clamp(parseInt(slideMatch[1], 10), 30, 56);
@@ -221,12 +302,19 @@ export function parseIdeaPrompt(rawPrompt: string): IllusionBlueprintSpec {
   const liftMatch = n.match(/(?:nang|bay|cao len)[^0-9]{0,12}(\d{2})/);
   if (liftMatch) liftHeightCm = clamp(parseInt(liftMatch[1], 10), 50, 95);
 
-  let bladeCount = 4;
+  let bladeCount = archetype === 'origami_box' ? 3 : 4;
   const bladeMatch = n.match(/([2-6])\s*(?:thanh\s*)?(?:kiem|dao|luoi)/);
   if (bladeMatch) bladeCount = clamp(parseInt(bladeMatch[1], 10), 2, 6);
 
+  let speedProfile: SpeedProfile = 'standard';
+  if (/(nhanh|chop nhoang|toc do|flash|bat ngo)/.test(n)) speedProfile = 'flash';
+  else if (/(cham|kich tinh|dramatic|hoi hop)/.test(n)) speedProfile = 'dramatic';
+
   // 4. Composable modifiers
-  let doorStyle: DoorStyle = archetype === 'teleport_cabinet' ? 'double_wing' : 'single_left';
+  let doorStyle: DoorStyle =
+    archetype === 'teleport_cabinet' || archetype === 'twin_teleport'
+      ? 'double_wing'
+      : 'single_left';
   if (/(2 canh|hai canh|cua doi|doi xung)/.test(n)) doorStyle = 'double_wing';
   else if (/(cua mica|cua kinh|trong suot|acrylic)/.test(n)) doorStyle = 'acrylic_window';
   else if (/(1 canh|mot canh)/.test(n)) doorStyle = 'single_left';
@@ -234,7 +322,11 @@ export function parseIdeaPrompt(rawPrompt: string): IllusionBlueprintSpec {
   let baseStyle: BaseStyle =
     archetype === 'zigzag_vertical' ||
     archetype === 'teleport_cabinet' ||
-    archetype === 'vanishing_cage'
+    archetype === 'vanishing_cage' ||
+    archetype === 'origami_box' ||
+    archetype === 'modern_art' ||
+    archetype === 'guillotine_stage' ||
+    archetype === 'twin_teleport'
       ? 'wheeled_plinth'
       : 'legs';
   if (/(banh xe|day duoc|be day)/.test(n)) baseStyle = 'wheeled_plinth';
@@ -257,11 +349,11 @@ export function parseIdeaPrompt(rawPrompt: string): IllusionBlueprintSpec {
 
   let colorOverride: string | undefined;
   if (/(xanh duong|xanh hoang gia|xanh bien|\bxanh\b)/.test(n)) colorOverride = '#1e3a8a';
-  else if (/(do tham|do san khau|\bdo\b)/.test(n)) colorOverride = '#8b2635';
+  else if (/(do tham|do san khau|do do|\bdo\b)/.test(n)) colorOverride = '#8b2635';
   else if (/(vang dong|\bvang\b)/.test(n)) colorOverride = '#b45309';
   else if (/(trang|nga)/.test(n)) colorOverride = '#cbd5e1';
   else if (/(den nham|den tuyen|\bden\b)/.test(n)) colorOverride = '#17191f';
-  else if (/(go tu nhien|mau go)/.test(n)) colorOverride = '#b98b5b';
+  else if (/(nau|go tu nhien|mau go)/.test(n)) colorOverride = '#7c4a2d';
 
   const defaultColorMap: Record<IllusionArchetype, string> = {
     sawing_horizontal: '#8b2635',
@@ -272,6 +364,10 @@ export function parseIdeaPrompt(rawPrompt: string): IllusionBlueprintSpec {
     levitation_table: '#17191f',
     vanishing_cage: '#b45309',
     teleport_cabinet: '#1e3a8a',
+    origami_box: '#8b2635',
+    modern_art: '#17191f',
+    guillotine_stage: '#5c3a21',
+    twin_teleport: '#1e3a8a',
   };
   if (!colorOverride) colorOverride = defaultColorMap[archetype];
 
@@ -290,6 +386,10 @@ export function parseIdeaPrompt(rawPrompt: string): IllusionBlueprintSpec {
     doorStyle,
     baseStyle,
     addCurtainRig,
+    speedProfile,
+    customWidthCm,
+    customHeightCm,
+    customDepthCm,
     slideDistanceCm,
     liftHeightCm,
     bladeCount,
@@ -311,7 +411,11 @@ export function refineSpecWithInstruction(
     rawPrompt: `${current.rawPrompt} | ${instruction.trim()}`,
   };
 
-  if (/(cat doi|nam ngang|sawing)/.test(n)) next.archetype = 'sawing_horizontal';
+  if (/(origami|hop gap|thu gon)/.test(n)) next.archetype = 'origami_box';
+  else if (/(modern art|xuyen than|truot than)/.test(n)) next.archetype = 'modern_art';
+  else if (/(may chem|guillotine|cat dau|chopper)/.test(n)) next.archetype = 'guillotine_stage';
+  else if (/(tu doi|2 tu|hai tu|twin|song song)/.test(n)) next.archetype = 'twin_teleport';
+  else if (/(cat doi|nam ngang|sawing)/.test(n)) next.archetype = 'sawing_horizontal';
   else if (/(kiem|sword)/.test(n)) next.archetype = 'sword_box';
   else if (/(long|cage)/.test(n)) next.archetype = 'vanishing_cage';
   else if (/(dich chuyen|teleport)/.test(n)) next.archetype = 'teleport_cabinet';
@@ -319,6 +423,10 @@ export function refineSpecWithInstruction(
   else if (/(hoan doi|trunk|\bhom\b)/.test(n)) next.archetype = 'sub_trunk';
   else if (/(bay|lo lung|levitat)/.test(n)) next.archetype = 'levitation_table';
   else if (/(guong|mirror)/.test(n)) next.archetype = 'mirror_production';
+
+  if (/(nhanh|chop nhoang|toc do|flash)/.test(n)) next.speedProfile = 'flash';
+  else if (/(cham|kich tinh|dramatic)/.test(n)) next.speedProfile = 'dramatic';
+  else if (/(toc do chuan|binh thuong)/.test(n)) next.speedProfile = 'standard';
 
   const meterMatch = n.match(/1\s*[m.,]\s*(\d{2})/);
   const cmMatch = n.match(/(1[4-8]\d)\s*cm/);
@@ -373,7 +481,7 @@ export async function enhanceSpecWithGemini(
     const sys = [
       'You are a stage magic illusion blueprint classifier.',
       'Return ONLY strict JSON matching these keys:',
-      '{"archetype":"sawing_horizontal"|"sword_box"|"zigzag_vertical"|"mirror_production"|"sub_trunk"|"levitation_table"|"vanishing_cage"|"teleport_cabinet",',
+      '{"archetype":"sawing_horizontal"|"sword_box"|"zigzag_vertical"|"mirror_production"|"sub_trunk"|"levitation_table"|"vanishing_cage"|"teleport_cabinet"|"origami_box"|"modern_art"|"guillotine_stage"|"twin_teleport",',
       '"projectName":"short Vietnamese name max 40 chars",',
       '"performerHeightCm":number 145..185,',
       '"primaryMaterial":"plywood"|"mdf"|"aluminum"|"steel"|"acrylic",',
@@ -381,6 +489,7 @@ export async function enhanceSpecWithGemini(
       '"doorStyle":"single_left"|"double_wing"|"acrylic_window",',
       '"baseStyle":"legs"|"wheeled_plinth",',
       '"addCurtainRig":boolean,',
+      '"speedProfile":"dramatic"|"standard"|"flash",',
       '"colorOverride":"#hex",',
       '"slideDistanceCm":number 30..56,',
       '"liftHeightCm":number 50..95,',
@@ -411,6 +520,10 @@ export async function enhanceSpecWithGemini(
       'levitation_table',
       'vanishing_cage',
       'teleport_cabinet',
+      'origami_box',
+      'modern_art',
+      'guillotine_stage',
+      'twin_teleport',
     ];
     const validMaterials: MaterialId[] = ['plywood', 'mdf', 'aluminum', 'steel', 'acrylic'];
     const validDoors: DoorStyle[] = ['single_left', 'double_wing', 'acrylic_window'];
@@ -3188,6 +3301,1490 @@ function buildTeleportCabinet(spec: IllusionBlueprintSpec): {
 }
 
 // =========================================================================
+// 9. ORIGAMI BOX (FOLDING COMPACT CUBE + 3 UPPER SWORDS)
+// =========================================================================
+
+function buildOrigamiBox(spec: IllusionBlueprintSpec): {
+  project: IllusionProject;
+  notes: string[];
+} {
+  const now = Date.now();
+  const s = spec.performerHeightCm / 165;
+  const compW = Math.ceil(50 * s + 4);
+  const compH = Math.ceil(56 * s + 4);
+  const compD = Math.ceil(38 * s + 4);
+
+  const boxW = Math.max(82, compW + 14, spec.customWidthCm ? Math.min(125, spec.customWidthCm) : 0);
+  const boxD = Math.max(70, compD + 16, spec.customDepthCm ? Math.min(105, spec.customDepthCm) : 0);
+  const lowerWallH = r1(compH + 2.4);
+  const swordSlotH = 4.2;
+  const upperWallH = 14.0;
+  const totalWallH = r1(lowerWallH + swordSlotH + upperWallH);
+
+  const baseSupport = buildBaseSupport({
+    baseStyle: spec.baseStyle,
+    width: boxW,
+    depth: boxD,
+    trimMaterial: spec.trimMaterial,
+  });
+
+  const yFloorBot = baseSupport.topY + 0.1;
+  const yFloorTop = yFloorBot + 3.2;
+  const yLowerStart = yFloorTop + 0.1;
+  const yLowerMid = yLowerStart + lowerWallH / 2;
+  const ySlotBot = yLowerStart + lowerWallH;
+  const yBladeCenter = r1(ySlotBot + swordSlotH / 2);
+  const yUpperStart = ySlotBot + swordSlotH;
+  const yUpperMid = yUpperStart + upperWallH / 2;
+  const yLidCenter = yUpperStart + upperWallH + 2.1;
+
+  const topLidId = uid('part');
+  const doorAssembly = buildDoorAssembly({
+    doorStyle: spec.doorStyle,
+    width: r1(boxW - 8),
+    height: r1(totalWallH - 4),
+    centerY: r1(yLowerStart + totalWallH / 2),
+    centerZ: r1(boxD / 2 + 4.2),
+    materialId: spec.primaryMaterial,
+    colorOverride: spec.colorOverride,
+    labelPrefix: 'Cửa gập Origami',
+  });
+
+  const swordCount = clamp(spec.bladeCount, 2, 4);
+  const swordLen = r1(boxW + 18);
+  const swordStartX = r1(boxW / 2 + swordLen / 2 + 3.0);
+  const swordTravelX = r1(-(boxW + 12));
+  const swordIds: string[] = [];
+  const swordParts: PropPart[] = [];
+  const usableZ = boxD - 22;
+  for (let i = 0; i < swordCount; i++) {
+    const zPos =
+      swordCount === 1
+        ? 0
+        : r1(-usableZ / 2 + (usableZ * i) / (swordCount - 1));
+    const sid = uid('part');
+    swordIds.push(sid);
+    swordParts.push({
+      id: sid,
+      name: `Kiếm Origami thép #${i + 1}`,
+      shape: 'box',
+      materialId: 'steel',
+      dimensions: [swordLen, 1.5, 4.4],
+      position: [swordStartX, yBladeCenter, zPos],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'moving',
+      visible: true,
+    });
+  }
+
+  const parts: PropPart[] = [
+    ...baseSupport.parts,
+    {
+      id: uid('part'),
+      name: 'Sàn lót EVA hộp Origami',
+      shape: 'box',
+      materialId: 'eva_foam',
+      colorOverride: '#1e2430',
+      dimensions: [boxW, 3.2, boxD],
+      position: [0, r1(yFloorBot + 1.6), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'shell',
+      visible: true,
+    },
+    // Split Left/Right walls forming real machined sword slot
+    {
+      id: uid('part'),
+      name: 'Vách trái dưới Origami',
+      shape: 'box',
+      materialId: spec.primaryMaterial,
+      colorOverride: spec.colorOverride,
+      dimensions: [3, lowerWallH, boxD],
+      position: [r1(-(boxW / 2 - 1.5)), r1(yLowerMid), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'shell',
+      visible: true,
+    },
+    {
+      id: uid('part'),
+      name: 'Vách trái trên khe kiếm',
+      shape: 'box',
+      materialId: spec.primaryMaterial,
+      colorOverride: spec.colorOverride,
+      dimensions: [3, upperWallH, boxD],
+      position: [r1(-(boxW / 2 - 1.5)), r1(yUpperMid), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'shell',
+      visible: true,
+    },
+    {
+      id: uid('part'),
+      name: 'Vách phải dưới Origami',
+      shape: 'box',
+      materialId: spec.primaryMaterial,
+      colorOverride: spec.colorOverride,
+      dimensions: [3, lowerWallH, boxD],
+      position: [r1(boxW / 2 - 1.5), r1(yLowerMid), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'shell',
+      visible: true,
+    },
+    {
+      id: uid('part'),
+      name: 'Vách phải trên khe kiếm',
+      shape: 'box',
+      materialId: spec.primaryMaterial,
+      colorOverride: spec.colorOverride,
+      dimensions: [3, upperWallH, boxD],
+      position: [r1(boxW / 2 - 1.5), r1(yUpperMid), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'shell',
+      visible: true,
+    },
+    {
+      id: uid('part'),
+      name: 'Vách hậu Black Art Origami',
+      shape: 'box',
+      materialId: 'black_art',
+      dimensions: [r1(boxW - 6.2), totalWallH, 3],
+      position: [0, r1(yLowerStart + totalWallH / 2), r1(-(boxD / 2 - 1.5))],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'secret',
+      visible: true,
+    },
+    {
+      id: uid('part'),
+      name: 'Khung viền nhôm trước',
+      shape: 'frame',
+      materialId: spec.trimMaterial,
+      dimensions: [boxW, totalWallH, 2.8],
+      position: [0, r1(yLowerStart + totalWallH / 2), r1(boxD / 2 + 1.5)],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'decor',
+      visible: true,
+      frameThickness: 3.5,
+    },
+    ...doorAssembly.parts,
+    {
+      id: topLidId,
+      name: 'Nắp gập trên Origami',
+      shape: 'box',
+      materialId: spec.primaryMaterial,
+      colorOverride: spec.colorOverride,
+      dimensions: [boxW, 3.6, boxD],
+      position: [0, r1(yLidCenter), 0],
+      rotation: [0, 0, 0],
+      pivot: 'back',
+      role: 'moving',
+      visible: true,
+    },
+    ...swordParts,
+  ];
+
+  const compartments: HiddenCompartment[] = [
+    {
+      id: uid('comp'),
+      name: 'Ngăn giấu ngồi co Origami',
+      dimensions: [compW, compH, compD],
+      position: [0, r1(yFloorTop + 1.2 + compH / 2), 0],
+      rotation: [0, 0, 0],
+      pose: 'crouched',
+      performerHeightCm: spec.performerHeightCm,
+      showPerformer: true,
+      visible: true,
+    },
+  ];
+
+  const motionSteps: MotionStep[] = [
+    {
+      id: uid('step'),
+      name: 'Mở nắp gập Origami phía trên',
+      partIds: [topLidId],
+      actionType: 'rotate',
+      deltaRotation: [-102, 0, 0],
+      startTime: 0.0,
+      duration: 0.9,
+      easing: 'easeInOut',
+    },
+    {
+      id: uid('step'),
+      name: 'Mở cửa trước kiểm tra hộp gập',
+      partIds: [doorAssembly.leftId],
+      actionType: 'rotate',
+      deltaRotation: [0, -106, 0],
+      startTime: 0.1,
+      duration: 0.9,
+      easing: 'easeInOut',
+    },
+    ...(doorAssembly.rightId
+      ? [
+          {
+            id: uid('step'),
+            name: 'Mở cánh cửa phải Origami',
+            partIds: [doorAssembly.rightId],
+            actionType: 'rotate' as const,
+            deltaRotation: [0, 106, 0] as [number, number, number],
+            startTime: 0.1,
+            duration: 0.9,
+            easing: 'easeInOut' as const,
+          },
+        ]
+      : []),
+    {
+      id: uid('step'),
+      name: 'Gập kín cửa trước & nắp hộp',
+      partIds: [topLidId],
+      actionType: 'rotate',
+      deltaRotation: [102, 0, 0],
+      startTime: 1.4,
+      duration: 0.8,
+      easing: 'easeInOut',
+    },
+    {
+      id: uid('step'),
+      name: 'Đóng cánh cửa trái Origami',
+      partIds: [doorAssembly.leftId],
+      actionType: 'rotate',
+      deltaRotation: [0, 106, 0],
+      startTime: 1.4,
+      duration: 0.8,
+      easing: 'easeInOut',
+    },
+    ...(doorAssembly.rightId
+      ? [
+          {
+            id: uid('step'),
+            name: 'Đóng cánh cửa phải Origami',
+            partIds: [doorAssembly.rightId],
+            actionType: 'rotate' as const,
+            deltaRotation: [0, -106, 0] as [number, number, number],
+            startTime: 1.4,
+            duration: 0.8,
+            easing: 'easeInOut' as const,
+          },
+        ]
+      : []),
+    ...swordIds.map((sid, idx) => ({
+      id: uid('step'),
+      name: `Đâm kiếm Origami #${idx + 1} xuyên hộp`,
+      partIds: [sid],
+      actionType: 'translate' as const,
+      deltaPosition: [swordTravelX, 0, 0] as [number, number, number],
+      startTime: r1(2.5 + idx * 0.45),
+      duration: 0.55,
+      easing: 'snap' as const,
+    })),
+    {
+      id: uid('step'),
+      name: 'Rút toàn bộ kiếm thép ra',
+      partIds: swordIds,
+      actionType: 'translate',
+      deltaPosition: [r1(-swordTravelX), 0, 0],
+      startTime: r1(3.4 + swordCount * 0.45),
+      duration: 0.75,
+      easing: 'easeInOut',
+    },
+    {
+      id: uid('step'),
+      name: 'Bật nắp Origami — diễn viên xuất hiện',
+      partIds: [topLidId],
+      actionType: 'rotate',
+      deltaRotation: [-102, 0, 0],
+      startTime: r1(4.3 + swordCount * 0.45),
+      duration: 0.7,
+      easing: 'snap',
+    },
+  ];
+
+  const notes = [
+    `Hộp Origami siêu gọn (${boxW}×${totalWallH}×${boxD} cm) chứa ngăn ngồi co ${compW}×${compH}×${compD} cm chuẩn diễn viên ${spec.performerHeightCm} cm.`,
+    `Xẻ khe thật 4.2 cm phía trên vùng đầu, ${swordCount} kiếm thép đâm xuyên qua hộp với khoảng hở an toàn tuyệt đối.`,
+    baseSupport.supportNote,
+  ];
+
+  if (spec.addCurtainRig) {
+    attachOverheadCurtainRig(parts, motionSteps, spec.trimMaterial, notes);
+  }
+
+  return {
+    project: {
+      id: uid('proj'),
+      name: spec.projectName,
+      description: `Hộp Origami gập kèm ${swordCount} kiếm xuyên thiết kế bởi AI KMC cho diễn viên ${spec.performerHeightCm} cm.`,
+      category: 'AI Thiết kế',
+      createdAt: now,
+      updatedAt: now,
+      parts,
+      compartments,
+      motionSteps,
+    },
+    notes,
+  };
+}
+
+// =========================================================================
+// 10. MODERN ART (L-TABLE TORSO SLIDE ILLUSION)
+// =========================================================================
+
+function buildModernArt(spec: IllusionBlueprintSpec): {
+  project: IllusionProject;
+  notes: string[];
+} {
+  const now = Date.now();
+  const s = spec.performerHeightCm / 165;
+  const compW = Math.ceil(50 * s + 4);
+  const compH = Math.ceil(56 * s + 4);
+  const compD = Math.ceil(38 * s + 4);
+
+  const slide = clamp(spec.slideDistanceCm, 34, 52);
+  const lowerW = Math.max(66, compW + 12);
+  const lowerH = Math.max(66, compH + 10);
+  const cabD = Math.max(58, compD + 14);
+  const tableW = r1(lowerW + slide + 14);
+
+  const baseSupport = buildBaseSupport({
+    baseStyle: spec.baseStyle,
+    width: tableW,
+    depth: cabD,
+    trimMaterial: spec.trimMaterial,
+  });
+
+  const yBaseTop = baseSupport.topY + 0.1;
+  const yLowerFloorTop = yBaseTop + 3.0;
+  const yLowerWallBot = yLowerFloorTop + 0.1;
+  const yLowerMid = yLowerWallBot + lowerH / 2;
+  const yTableBot = yLowerWallBot + lowerH + 0.1;
+  const yTableTop = yTableBot + 3.4;
+
+  const yBladeCenter = r1(yTableTop + 1.6);
+  const upperH = Math.max(78, Math.round(84 * s));
+  const yUpperBot = yTableTop + 3.6;
+  const yUpperFloorTop = yUpperBot + 2.4;
+  const yUpperWallMid = yUpperFloorTop + 0.1 + (upperH - 5) / 2;
+  const yUpperTopMid = yUpperBot + upperH - 1.2;
+
+  const xLower = r1(-(tableW / 2 - lowerW / 2 - 4));
+  const xRightPillar = r1(tableW / 2 - 6);
+
+  const bladeId = uid('part');
+  const upFloorId = uid('part');
+  const upLeftId = uid('part');
+  const upRightId = uid('part');
+  const upBackId = uid('part');
+  const upTopId = uid('part');
+
+  const upperDoor = buildDoorAssembly({
+    doorStyle: spec.doorStyle,
+    width: r1(lowerW - 8),
+    height: r1(upperH - 8),
+    centerY: r1(yUpperWallMid),
+    centerZ: r1((cabD - 4) / 2 + 2.2),
+    materialId: spec.primaryMaterial,
+    colorOverride: spec.colorOverride,
+    labelPrefix: 'Cửa khoang thân trên',
+  });
+  // Shift upper doors horizontally to align over left lower cabinet initially
+  for (const dp of upperDoor.parts) {
+    dp.position[0] = r1(dp.position[0] + xLower);
+  }
+
+  const upperGroupIds = [
+    upFloorId,
+    upLeftId,
+    upRightId,
+    upBackId,
+    upTopId,
+    upperDoor.leftId,
+    ...(upperDoor.rightId ? [upperDoor.rightId] : []),
+  ];
+
+  const parts: PropPart[] = [
+    ...baseSupport.parts,
+    // Left hollow Black Art lower cabinet housing performer
+    {
+      id: uid('part'),
+      name: 'Đáy khoang tủ dưới Modern Art',
+      shape: 'box',
+      materialId: 'black_art',
+      dimensions: [lowerW, 3.0, cabD],
+      position: [xLower, r1(yBaseTop + 1.5), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'secret',
+      visible: true,
+    },
+    {
+      id: uid('part'),
+      name: 'Vách trái tủ dưới',
+      shape: 'box',
+      materialId: spec.primaryMaterial,
+      colorOverride: spec.colorOverride,
+      dimensions: [3, lowerH, cabD],
+      position: [r1(xLower - lowerW / 2 + 1.5), r1(yLowerMid), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'shell',
+      visible: true,
+    },
+    {
+      id: uid('part'),
+      name: 'Vách phải tủ dưới',
+      shape: 'box',
+      materialId: spec.primaryMaterial,
+      colorOverride: spec.colorOverride,
+      dimensions: [3, lowerH, cabD],
+      position: [r1(xLower + lowerW / 2 - 1.5), r1(yLowerMid), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'shell',
+      visible: true,
+    },
+    {
+      id: uid('part'),
+      name: 'Vách hậu Black Art tủ dưới',
+      shape: 'box',
+      materialId: 'black_art',
+      dimensions: [r1(lowerW - 6.2), lowerH, 3],
+      position: [xLower, r1(yLowerMid), r1(-(cabD / 2 - 1.5))],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'secret',
+      visible: true,
+    },
+    {
+      id: uid('part'),
+      name: 'Mặt trước trang trí tủ dưới',
+      shape: 'box',
+      materialId: spec.primaryMaterial,
+      colorOverride: spec.colorOverride,
+      dimensions: [r1(lowerW - 6.2), lowerH, 2.6],
+      position: [xLower, r1(yLowerMid), r1(cabD / 2 - 1.3)],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'shell',
+      visible: true,
+    },
+    // Open right support pillar (creates authentic see-through Modern Art illusion)
+    {
+      id: uid('part'),
+      name: 'Trụ đỡ phải thoáng khí',
+      shape: 'box',
+      materialId: spec.trimMaterial,
+      dimensions: [6, r1(lowerH + 3.0), r1(cabD - 8)],
+      position: [xRightPillar, r1(yBaseTop + (lowerH + 3.0) / 2), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'shell',
+      visible: true,
+    },
+    // Full spanning Modern Art tabletop
+    {
+      id: uid('part'),
+      name: 'Mặt bàn trượt Modern Art',
+      shape: 'box',
+      materialId: spec.trimMaterial,
+      colorOverride: '#cbd5e1',
+      dimensions: [tableW, 3.4, r1(cabD + 4)],
+      position: [0, r1(yTableBot + 1.7), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'shell',
+      visible: true,
+    },
+    // Cutting steel blade gliding in gap between tabletop & upper box
+    {
+      id: bladeId,
+      name: 'Lưỡi dao cắt ngang Modern Art',
+      shape: 'box',
+      materialId: 'steel',
+      dimensions: [r1(lowerW + 10), 1.6, r1(cabD - 4)],
+      position: [r1(xLower + slide + 6), yBladeCenter, 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'moving',
+      visible: true,
+    },
+    // Sliding Upper Torso Cabinet
+    {
+      id: upFloorId,
+      name: 'Đáy trượt khoang trên',
+      shape: 'box',
+      materialId: spec.trimMaterial,
+      dimensions: [lowerW, 2.4, r1(cabD - 4)],
+      position: [xLower, r1(yUpperBot + 1.2), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'moving',
+      visible: true,
+    },
+    {
+      id: upLeftId,
+      name: 'Vách trái khoang trên',
+      shape: 'box',
+      materialId: spec.primaryMaterial,
+      colorOverride: spec.colorOverride,
+      dimensions: [3, r1(upperH - 5.2), r1(cabD - 4)],
+      position: [r1(xLower - lowerW / 2 + 1.5), r1(yUpperWallMid), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'moving',
+      visible: true,
+    },
+    {
+      id: upRightId,
+      name: 'Vách phải khoang trên',
+      shape: 'box',
+      materialId: spec.primaryMaterial,
+      colorOverride: spec.colorOverride,
+      dimensions: [3, r1(upperH - 5.2), r1(cabD - 4)],
+      position: [r1(xLower + lowerW / 2 - 1.5), r1(yUpperWallMid), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'moving',
+      visible: true,
+    },
+    {
+      id: upBackId,
+      name: 'Vách hậu khoang trên',
+      shape: 'box',
+      materialId: 'black_art',
+      dimensions: [r1(lowerW - 6.2), r1(upperH - 5.2), 3],
+      position: [xLower, r1(yUpperWallMid), r1(-((cabD - 4) / 2 - 1.5))],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'moving',
+      visible: true,
+    },
+    {
+      id: upTopId,
+      name: 'Nóc khoang trên Modern Art',
+      shape: 'box',
+      materialId: spec.trimMaterial,
+      dimensions: [lowerW, 2.4, r1(cabD - 4)],
+      position: [xLower, r1(yUpperTopMid), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'moving',
+      visible: true,
+    },
+    ...upperDoor.parts,
+  ];
+
+  const compartments: HiddenCompartment[] = [
+    {
+      id: uid('comp'),
+      name: 'Khoang giấu thân dưới Modern Art',
+      dimensions: [compW, compH, compD],
+      position: [xLower, r1(yLowerFloorTop + 1.4 + compH / 2), 0],
+      rotation: [0, 0, 0],
+      pose: 'crouched',
+      performerHeightCm: spec.performerHeightCm,
+      showPerformer: true,
+      visible: true,
+    },
+  ];
+
+  const motionSteps: MotionStep[] = [
+    {
+      id: uid('step'),
+      name: 'Đẩy lưỡi dao thép cắt ngang mặt bàn',
+      partIds: [bladeId],
+      actionType: 'translate',
+      deltaPosition: [r1(-(slide + 6)), 0, 0],
+      startTime: 0.2,
+      duration: 0.9,
+      easing: 'snap',
+    },
+    {
+      id: uid('step'),
+      name: `Trượt khoang thân trên sang phải ${slide} cm`,
+      partIds: upperGroupIds,
+      actionType: 'translate',
+      deltaPosition: [slide, 0, 0],
+      startTime: 1.4,
+      duration: 1.4,
+      easing: 'easeInOut',
+    },
+    {
+      id: uid('step'),
+      name: 'Mở cửa khoang trên trình diễn',
+      partIds: [upperDoor.leftId],
+      actionType: 'rotate',
+      deltaRotation: [0, -104, 0],
+      startTime: 3.1,
+      duration: 0.85,
+      easing: 'easeInOut',
+    },
+    ...(upperDoor.rightId
+      ? [
+          {
+            id: uid('step'),
+            name: 'Mở cánh cửa phải khoang trên',
+            partIds: [upperDoor.rightId],
+            actionType: 'rotate' as const,
+            deltaRotation: [0, 104, 0] as [number, number, number],
+            startTime: 3.1,
+            duration: 0.85,
+            easing: 'easeInOut' as const,
+          },
+        ]
+      : []),
+    {
+      id: uid('step'),
+      name: 'Đóng cửa khoang trên',
+      partIds: [upperDoor.leftId],
+      actionType: 'rotate',
+      deltaRotation: [0, 104, 0],
+      startTime: 4.3,
+      duration: 0.75,
+      easing: 'easeInOut',
+    },
+    ...(upperDoor.rightId
+      ? [
+          {
+            id: uid('step'),
+            name: 'Đóng cánh cửa phải',
+            partIds: [upperDoor.rightId],
+            actionType: 'rotate' as const,
+            deltaRotation: [0, -104, 0] as [number, number, number],
+            startTime: 4.3,
+            duration: 0.75,
+            easing: 'easeInOut' as const,
+          },
+        ]
+      : []),
+    {
+      id: uid('step'),
+      name: 'Trượt khoang trên ghép lại vị trí ban đầu',
+      partIds: upperGroupIds,
+      actionType: 'translate',
+      deltaPosition: [-slide, 0, 0],
+      startTime: 5.2,
+      duration: 1.1,
+      easing: 'easeInOut',
+    },
+    {
+      id: uid('step'),
+      name: 'Rút lưỡi dao thép',
+      partIds: [bladeId],
+      actionType: 'translate',
+      deltaPosition: [r1(slide + 6), 0, 0],
+      startTime: 6.4,
+      duration: 0.75,
+      easing: 'snap',
+    },
+  ];
+
+  const notes = [
+    `Kiến trúc Modern Art lộ khoảng trống xuyên thấu bên phải bàn, khoang trên trượt lệch ${slide} cm không va chạm.`,
+    `Khoang giấu thân dưới Black Art (${compW}×${compH}×${compD} cm) nằm lệch trái dưới mặt bàn, tách biệt hoàn toàn khe dao cắt.`,
+    baseSupport.supportNote,
+  ];
+
+  if (spec.addCurtainRig) {
+    attachOverheadCurtainRig(parts, motionSteps, spec.trimMaterial, notes);
+  }
+
+  return {
+    project: {
+      id: uid('proj'),
+      name: spec.projectName,
+      description: `Đạo cụ Modern Art trượt thân trên ${slide} cm thiết kế bởi AI KMC cho diễn viên ${spec.performerHeightCm} cm.`,
+      category: 'AI Thiết kế',
+      createdAt: now,
+      updatedAt: now,
+      parts,
+      compartments,
+      motionSteps,
+    },
+    notes,
+  };
+}
+
+// =========================================================================
+// 11. STAGE GUILLOTINE (2M TOWER + SPLIT STOCK + DROP BLADE)
+// =========================================================================
+
+function buildStageGuillotine(spec: IllusionBlueprintSpec): {
+  project: IllusionProject;
+  notes: string[];
+} {
+  const now = Date.now();
+  const s = spec.performerHeightCm / 165;
+  const compW = Math.ceil(50 * s + 4);
+  const compH = Math.ceil(56 * s + 4);
+  const compD = Math.ceil(38 * s + 4);
+
+  const towerH = Math.max(196, spec.customHeightCm ? clamp(spec.customHeightCm, 185, 230) : 202);
+  const frameSpanW = 86;
+  const baseW = Math.max(106, frameSpanW + 18);
+  const baseD = Math.max(82, compD + 36);
+
+  const baseSupport = buildBaseSupport({
+    baseStyle: spec.baseStyle,
+    width: baseW,
+    depth: baseD,
+    trimMaterial: spec.trimMaterial,
+  });
+
+  const yFloor = baseSupport.topY + 0.1;
+  const yColMid = yFloor + towerH / 2;
+  const yHeaderMid = yFloor + towerH + 6.1;
+  const yStockBot = r1(yFloor + compH + 14);
+  const yStockTop = r1(yStockBot + 16);
+
+  const bladeW = 64;
+  const bladeH = 38;
+  const yBladeHigh = r1(yFloor + towerH - bladeH / 2 - 8);
+  const yBladeLow = r1(yFloor + bladeH / 2 + 6);
+  const bladeDropY = r1(yBladeLow - yBladeHigh);
+
+  const bladeId = uid('part');
+  const bladeWeightId = uid('part');
+  const upperStockFrontId = uid('part');
+  const frontGateId = uid('part');
+
+  const compZ = r1(-(compD / 2 + 12));
+
+  const parts: PropPart[] = [
+    ...baseSupport.parts,
+    {
+      id: uid('part'),
+      name: 'Sàn bục đứng máy chém',
+      shape: 'box',
+      materialId: spec.primaryMaterial,
+      colorOverride: '#1e2430',
+      dimensions: [baseW, 3.2, baseD],
+      position: [0, r1(yFloor + 1.6), -6],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'shell',
+      visible: true,
+    },
+    // Left & Right tall vertical guide columns (z = 0)
+    {
+      id: uid('part'),
+      name: 'Trụ dẫn hướng trái',
+      shape: 'box',
+      materialId: spec.primaryMaterial,
+      colorOverride: spec.colorOverride,
+      dimensions: [8, r1(towerH - 3.4), 12],
+      position: [-39, r1(yColMid + 1.7), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'shell',
+      visible: true,
+    },
+    {
+      id: uid('part'),
+      name: 'Trụ dẫn hướng phải',
+      shape: 'box',
+      materialId: spec.primaryMaterial,
+      colorOverride: spec.colorOverride,
+      dimensions: [8, r1(towerH - 3.4), 12],
+      position: [39, r1(yColMid + 1.7), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'shell',
+      visible: true,
+    },
+    {
+      id: uid('part'),
+      name: 'Xà đỉnh cố định ròng rọc',
+      shape: 'box',
+      materialId: spec.trimMaterial,
+      colorOverride: '#334155',
+      dimensions: [96, 11.6, 14],
+      position: [0, r1(yHeaderMid), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'shell',
+      visible: true,
+    },
+    // Split front/rear stock beams leaving a real vertical blade channel at z = 0,
+    // with front stock clear ahead of the guide columns (col front face z = +6.0)
+    {
+      id: uid('part'),
+      name: 'Thanh gông cổ dưới (mặt trước)',
+      shape: 'box',
+      materialId: spec.primaryMaterial,
+      colorOverride: spec.colorOverride,
+      dimensions: [69.6, 10, 4],
+      position: [0, r1(yStockBot), 8.8],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'shell',
+      visible: true,
+    },
+    {
+      id: uid('part'),
+      name: 'Thanh gông cổ dưới (mặt sau)',
+      shape: 'box',
+      materialId: spec.primaryMaterial,
+      colorOverride: spec.colorOverride,
+      dimensions: [69.6, 10, 4],
+      position: [0, r1(yStockBot), -8.8],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'shell',
+      visible: true,
+    },
+    {
+      id: upperStockFrontId,
+      name: 'Thanh khóa gông trên (mở bản lề)',
+      shape: 'box',
+      materialId: spec.trimMaterial,
+      colorOverride: '#b45309',
+      dimensions: [69.6, 8, 4],
+      position: [0, r1(yStockTop), 8.8],
+      rotation: [0, 0, 0],
+      pivot: 'left',
+      role: 'moving',
+      visible: true,
+    },
+    {
+      id: frontGateId,
+      name: 'Tấm chắn an toàn phía trước',
+      shape: 'box',
+      materialId: spec.doorStyle === 'acrylic_window' ? 'acrylic' : spec.primaryMaterial,
+      colorOverride: spec.doorStyle === 'acrylic_window' ? '#bae6fd' : '#1e2430',
+      dimensions: [68, r1(yStockBot - yFloor - 14), 2.2],
+      position: [0, r1(yFloor + 3.6 + (yStockBot - yFloor - 14) / 2), 12.8],
+      rotation: [0, 0, 0],
+      pivot: 'left',
+      role: 'moving',
+      visible: true,
+    },
+    // Giant Guillotine Steel Blade + Top Brass Weight Bar running in z=0 channel
+    {
+      id: bladeId,
+      name: 'Lưỡi dao máy chém thép không gỉ',
+      shape: 'box',
+      materialId: 'steel',
+      dimensions: [bladeW, bladeH, 1.6],
+      position: [0, yBladeHigh, 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'moving',
+      visible: true,
+    },
+    {
+      id: bladeWeightId,
+      name: 'Thanh gia trọng đỉnh lưỡi dao',
+      shape: 'box',
+      materialId: 'aluminum',
+      colorOverride: '#b45309',
+      dimensions: [r1(bladeW + 4), 5, 3.6],
+      position: [0, r1(yBladeHigh + bladeH / 2 + 2.7), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'moving',
+      visible: true,
+    },
+    // Cushion stop block at floor level below blade
+    {
+      id: uid('part'),
+      name: 'Đệm giảm chấn đáy lưỡi dao',
+      shape: 'box',
+      materialId: 'eva_foam',
+      dimensions: [66, 2.4, 6],
+      position: [0, r1(yFloor + 4.5), 0],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'decor',
+      visible: true,
+    },
+  ];
+
+  const compartments: HiddenCompartment[] = [
+    {
+      id: uid('comp'),
+      name: 'Vùng quỳ an toàn của trợ lý (phía sau rãnh dao)',
+      dimensions: [compW, compH, compD],
+      position: [0, r1(yFloor + 4.2 + compH / 2), compZ],
+      rotation: [0, 0, 0],
+      pose: 'crouched',
+      performerHeightCm: spec.performerHeightCm,
+      showPerformer: true,
+      visible: true,
+    },
+  ];
+
+  const motionSteps: MotionStep[] = [
+    {
+      id: uid('step'),
+      name: 'Mở thanh gông cổ lên trên',
+      partIds: [upperStockFrontId],
+      actionType: 'rotate',
+      deltaRotation: [0, 0, 58],
+      startTime: 0.0,
+      duration: 0.8,
+      easing: 'easeInOut',
+    },
+    {
+      id: uid('step'),
+      name: 'Hạ khóa thanh gông cố định',
+      partIds: [upperStockFrontId],
+      actionType: 'rotate',
+      deltaRotation: [0, 0, -58],
+      startTime: 1.2,
+      duration: 0.7,
+      easing: 'easeInOut',
+    },
+    {
+      id: uid('step'),
+      name: 'THẢ LƯỠI DAO THÉP RƠI TỰ DO!',
+      partIds: [bladeId, bladeWeightId],
+      actionType: 'translate',
+      deltaPosition: [0, bladeDropY, 0],
+      startTime: 2.3,
+      duration: 0.45,
+      easing: 'snap',
+    },
+    {
+      id: uid('step'),
+      name: 'Mở tấm chắn trước chứng minh an toàn',
+      partIds: [frontGateId],
+      actionType: 'rotate',
+      deltaRotation: [0, -104, 0],
+      startTime: 3.1,
+      duration: 0.85,
+      easing: 'easeInOut',
+    },
+    {
+      id: uid('step'),
+      name: 'Kéo lưỡi dao về vị trí khóa đỉnh',
+      partIds: [bladeId, bladeWeightId],
+      actionType: 'translate',
+      deltaPosition: [0, r1(-bladeDropY), 0],
+      startTime: 4.3,
+      duration: 1.2,
+      easing: 'easeInOut',
+    },
+    {
+      id: uid('step'),
+      name: 'Đóng tấm chắn trước',
+      partIds: [frontGateId],
+      actionType: 'rotate',
+      deltaRotation: [0, 104, 0],
+      startTime: 5.6,
+      duration: 0.7,
+      easing: 'easeInOut',
+    },
+  ];
+
+  const notes = [
+    `Tháp máy chém cao ${r1(towerH + 12)} cm với rãnh dao tách biệt 6.4 cm giữa 2 thanh gông trước/sau — 0 va chạm cơ khí.`,
+    `Vùng quỳ an toàn (${compW}×${compH}×${compD} cm) cách mặt phẳng rơi lưỡi dao > 10 cm, chuẩn diễn viên ${spec.performerHeightCm} cm.`,
+    baseSupport.supportNote,
+  ];
+
+  if (spec.addCurtainRig) {
+    attachOverheadCurtainRig(parts, motionSteps, spec.trimMaterial, notes);
+  }
+
+  return {
+    project: {
+      id: uid('proj'),
+      name: spec.projectName,
+      description: `Máy chém sân khấu lớn cao ${towerH} cm thiết kế bởi AI KMC cho diễn viên ${spec.performerHeightCm} cm.`,
+      category: 'AI Thiết kế',
+      createdAt: now,
+      updatedAt: now,
+      parts,
+      compartments,
+      motionSteps,
+    },
+    notes,
+  };
+}
+
+// =========================================================================
+// 12. TWIN TELEPORTATION CABINETS (SYNCHRONIZED 2-CABINET STAGE ILLUSION)
+// =========================================================================
+
+function buildTwinTeleportCabinets(spec: IllusionBlueprintSpec): {
+  project: IllusionProject;
+  notes: string[];
+} {
+  const now = Date.now();
+  const s = spec.performerHeightCm / 165;
+  const compW = Math.ceil(42 * s + 4);
+  const compH = Math.ceil(166 * s + 4);
+  const compD = Math.ceil(28 * s + 4);
+
+  const cabW = Math.max(76, compW + 24);
+  const cabH = Math.max(182, compH + 12);
+  const cabD = 56;
+  const rearD = compD + 6;
+  const rearW = compW + 6;
+  const offsetX = r1(cabW / 2 + 46); // 92 cm open gap between the 2 cabinets
+
+  const allParts: PropPart[] = [];
+  const allComps: HiddenCompartment[] = [];
+  const leftDoors: { leftId: string; rightId?: string } = { leftId: '' };
+  const rightDoors: { leftId: string; rightId?: string } = { leftId: '' };
+
+  const buildUnit = (side: 'left' | 'right') => {
+    const cx = side === 'left' ? -offsetX : offsetX;
+    const tag = side === 'left' ? 'Tủ Trái' : 'Tủ Phải';
+
+    const baseSupport = buildBaseSupport({
+      baseStyle: spec.baseStyle,
+      width: cabW,
+      depth: r1(cabD + rearD + 2),
+      trimMaterial: spec.trimMaterial,
+    });
+    for (const bp of baseSupport.parts) {
+      bp.name = `${tag} • ${bp.name}`;
+      bp.position[0] = r1(bp.position[0] + cx);
+      bp.position[2] = r1(bp.position[2] - rearD / 2);
+    }
+
+    const yCabBot = baseSupport.topY + 0.1;
+    const yCabMid = yCabBot + cabH / 2;
+    const rearFrontZ = -(cabD / 2 + 0.3);
+    const rearBackZ = rearFrontZ - rearD;
+    const rearCenterZ = r1((rearFrontZ + rearBackZ) / 2);
+
+    const doors = buildDoorAssembly({
+      doorStyle: spec.doorStyle,
+      width: r1(cabW - 8),
+      height: r1(cabH - 6),
+      centerY: r1(yCabMid),
+      centerZ: r1(cabD / 2 + 4.2),
+      materialId: spec.primaryMaterial,
+      colorOverride: spec.colorOverride,
+      labelPrefix: `${tag} • Cửa`,
+    });
+    for (const dp of doors.parts) {
+      dp.position[0] = r1(dp.position[0] + cx);
+    }
+
+    if (side === 'left') {
+      leftDoors.leftId = doors.leftId;
+      leftDoors.rightId = doors.rightId;
+    } else {
+      rightDoors.leftId = doors.leftId;
+      rightDoors.rightId = doors.rightId;
+    }
+
+    allParts.push(
+      ...baseSupport.parts,
+      {
+        id: uid('part'),
+        name: `${tag} • Vách trái`,
+        shape: 'box',
+        materialId: spec.primaryMaterial,
+        colorOverride: spec.colorOverride,
+        dimensions: [3, cabH, cabD],
+        position: [r1(cx - cabW / 2 + 1.5), r1(yCabMid), 0],
+        rotation: [0, 0, 0],
+        pivot: 'center',
+        role: 'shell',
+        visible: true,
+      },
+      {
+        id: uid('part'),
+        name: `${tag} • Vách phải`,
+        shape: 'box',
+        materialId: spec.primaryMaterial,
+        colorOverride: spec.colorOverride,
+        dimensions: [3, cabH, cabD],
+        position: [r1(cx + cabW / 2 - 1.5), r1(yCabMid), 0],
+        rotation: [0, 0, 0],
+        pivot: 'center',
+        role: 'shell',
+        visible: true,
+      },
+      {
+        id: uid('part'),
+        name: `${tag} • Vách ngăn Black Art`,
+        shape: 'box',
+        materialId: 'black_art',
+        dimensions: [r1(cabW - 6.2), cabH, 3],
+        position: [cx, r1(yCabMid), r1(-(cabD / 2 - 1.5))],
+        rotation: [0, 0, 0],
+        pivot: 'center',
+        role: 'secret',
+        visible: true,
+      },
+      {
+        id: uid('part'),
+        name: `${tag} • Khung mặt trước`,
+        shape: 'frame',
+        materialId: spec.trimMaterial,
+        dimensions: [cabW, cabH, 2.8],
+        position: [cx, r1(yCabMid), r1(cabD / 2 + 1.5)],
+        rotation: [0, 0, 0],
+        pivot: 'center',
+        role: 'decor',
+        visible: true,
+        frameThickness: 3.8,
+      },
+      ...doors.parts,
+      {
+        id: uid('part'),
+        name: `${tag} • Nóc tủ`,
+        shape: 'box',
+        materialId: spec.trimMaterial,
+        colorOverride: '#cbd5e1',
+        dimensions: [r1(cabW + 4), 4, r1(cabD + 3)],
+        position: [cx, r1(yCabBot + cabH + 2.1), 0],
+        rotation: [0, 0, 0],
+        pivot: 'center',
+        role: 'shell',
+        visible: true,
+      },
+      // Rear Black Art hiding cavity
+      {
+        id: uid('part'),
+        name: `${tag} • Vách trái khoang sau`,
+        shape: 'box',
+        materialId: 'black_art',
+        dimensions: [2, cabH, rearD],
+        position: [r1(cx - rearW / 2 + 1), r1(yCabMid), rearCenterZ],
+        rotation: [0, 0, 0],
+        pivot: 'center',
+        role: 'secret',
+        visible: true,
+      },
+      {
+        id: uid('part'),
+        name: `${tag} • Vách phải khoang sau`,
+        shape: 'box',
+        materialId: 'black_art',
+        dimensions: [2, cabH, rearD],
+        position: [r1(cx + rearW / 2 - 1), r1(yCabMid), rearCenterZ],
+        rotation: [0, 0, 0],
+        pivot: 'center',
+        role: 'secret',
+        visible: true,
+      },
+      {
+        id: uid('part'),
+        name: `${tag} • Vách hậu khoang sau`,
+        shape: 'box',
+        materialId: 'black_art',
+        dimensions: [r1(rearW - 4.2), cabH, 2],
+        position: [cx, r1(yCabMid), r1(rearBackZ + 1)],
+        rotation: [0, 0, 0],
+        pivot: 'center',
+        role: 'secret',
+        visible: true,
+      },
+      {
+        id: uid('part'),
+        name: `${tag} • Sàn EVA khoang sau`,
+        shape: 'box',
+        materialId: 'eva_foam',
+        dimensions: [r1(rearW - 4.2), 2, r1(rearD - 2.2)],
+        position: [cx, r1(yCabBot + 1), r1(rearCenterZ + 1)],
+        rotation: [0, 0, 0],
+        pivot: 'center',
+        role: 'secret',
+        visible: true,
+      }
+    );
+
+    allComps.push({
+      id: uid('comp'),
+      name: `${tag} • Ngăn giấu đứng (${spec.performerHeightCm} cm)`,
+      dimensions: [compW, compH, compD],
+      position: [cx, r1(yCabBot + 2.6 + compH / 2), r1(rearCenterZ + 0.5)],
+      rotation: [0, 0, 0],
+      pose: 'standing',
+      performerHeightCm: spec.performerHeightCm,
+      showPerformer: true,
+      visible: true,
+    });
+  };
+
+  buildUnit('left');
+  buildUnit('right');
+
+  const motionSteps: MotionStep[] = [
+    {
+      id: uid('step'),
+      name: 'Mở cửa Tủ Trái (diễn viên bước vào)',
+      partIds: [leftDoors.leftId],
+      actionType: 'rotate',
+      deltaRotation: [0, -104, 0],
+      startTime: 0.0,
+      duration: 0.85,
+      easing: 'easeInOut',
+    },
+    ...(leftDoors.rightId
+      ? [
+          {
+            id: uid('step'),
+            name: 'Mở cánh phải Tủ Trái',
+            partIds: [leftDoors.rightId],
+            actionType: 'rotate' as const,
+            deltaRotation: [0, 104, 0] as [number, number, number],
+            startTime: 0.0,
+            duration: 0.85,
+            easing: 'easeInOut' as const,
+          },
+        ]
+      : []),
+    {
+      id: uid('step'),
+      name: 'Đóng Tủ Trái & mở kiểm tra Tủ Phải trống',
+      partIds: [leftDoors.leftId],
+      actionType: 'rotate',
+      deltaRotation: [0, 104, 0],
+      startTime: 1.2,
+      duration: 0.75,
+      easing: 'easeInOut',
+    },
+    ...(leftDoors.rightId
+      ? [
+          {
+            id: uid('step'),
+            name: 'Đóng cánh phải Tủ Trái',
+            partIds: [leftDoors.rightId],
+            actionType: 'rotate' as const,
+            deltaRotation: [0, -104, 0] as [number, number, number],
+            startTime: 1.2,
+            duration: 0.75,
+            easing: 'easeInOut' as const,
+          },
+        ]
+      : []),
+    {
+      id: uid('step'),
+      name: 'Mở Tủ Phải chứng minh trống rỗng',
+      partIds: [rightDoors.leftId],
+      actionType: 'rotate',
+      deltaRotation: [0, -104, 0],
+      startTime: 1.3,
+      duration: 0.8,
+      easing: 'easeInOut',
+    },
+    ...(rightDoors.rightId
+      ? [
+          {
+            id: uid('step'),
+            name: 'Mở cánh phải Tủ Phải',
+            partIds: [rightDoors.rightId],
+            actionType: 'rotate' as const,
+            deltaRotation: [0, 104, 0] as [number, number, number],
+            startTime: 1.3,
+            duration: 0.8,
+            easing: 'easeInOut' as const,
+          },
+        ]
+      : []),
+    {
+      id: uid('step'),
+      name: 'Đóng Tủ Phải chuẩn bị dịch chuyển',
+      partIds: [rightDoors.leftId],
+      actionType: 'rotate',
+      deltaRotation: [0, 104, 0],
+      startTime: 2.5,
+      duration: 0.65,
+      easing: 'easeInOut',
+    },
+    ...(rightDoors.rightId
+      ? [
+          {
+            id: uid('step'),
+            name: 'Đóng cánh phải Tủ Phải',
+            partIds: [rightDoors.rightId],
+            actionType: 'rotate' as const,
+            deltaRotation: [0, -104, 0] as [number, number, number],
+            startTime: 2.5,
+            duration: 0.65,
+            easing: 'easeInOut' as const,
+          },
+        ]
+      : []),
+    {
+      id: uid('step'),
+      name: 'BUNG ĐỒNG BỘ 2 TỦ — DỊCH CHUYỂN TỨC THÌ!',
+      partIds: [leftDoors.leftId, rightDoors.leftId],
+      actionType: 'rotate',
+      deltaRotation: [0, -104, 0],
+      startTime: 3.5,
+      duration: 0.55,
+      easing: 'snap',
+    },
+    ...(leftDoors.rightId && rightDoors.rightId
+      ? [
+          {
+            id: uid('step'),
+            name: 'Bung đồng bộ 2 cánh phải',
+            partIds: [leftDoors.rightId, rightDoors.rightId],
+            actionType: 'rotate' as const,
+            deltaRotation: [0, 104, 0] as [number, number, number],
+            startTime: 3.5,
+            duration: 0.55,
+            easing: 'snap' as const,
+          },
+        ]
+      : []),
+  ];
+
+  const notes = [
+    `Hệ thống 2 tủ sân khấu song song cách nhau 92 cm — mỗi tủ tích hợp ngăn đứng Black Art ${compW}×${compH}×${compD} cm chuẩn người ${spec.performerHeightCm} cm.`,
+    `Biên độ mở cánh 104° đã tính toán dư khoảng trống > 60 cm giữa hai tủ, không bao giờ va chạm chéo.`,
+    `Kịch bản đóng mở luân phiên → bung đồng bộ ở giây 3.5 tạo hiệu ứng dịch chuyển tức thời xuyên sân khấu.`,
+  ];
+
+  if (spec.addCurtainRig) {
+    // Close both cabinets cleanly before the finale velvet curtain drops in front
+    motionSteps.push({
+      id: uid('step'),
+      name: 'Khép đồng bộ 2 tủ trước khi thả rèm kết màn',
+      partIds: [leftDoors.leftId, rightDoors.leftId],
+      actionType: 'rotate',
+      deltaRotation: [0, 104, 0],
+      startTime: 4.4,
+      duration: 0.6,
+      easing: 'easeInOut',
+    });
+    if (leftDoors.rightId && rightDoors.rightId) {
+      motionSteps.push({
+        id: uid('step'),
+        name: 'Khép đồng bộ 2 cánh phải trước rèm',
+        partIds: [leftDoors.rightId, rightDoors.rightId],
+        actionType: 'rotate',
+        deltaRotation: [0, -104, 0],
+        startTime: 4.4,
+        duration: 0.6,
+        easing: 'easeInOut',
+      });
+    }
+    attachOverheadCurtainRig(allParts, motionSteps, spec.trimMaterial, notes);
+  }
+
+  return {
+    project: {
+      id: uid('proj'),
+      name: spec.projectName,
+      description: `Cặp tủ đôi dịch chuyển 2 bên sân khấu thiết kế bởi AI KMC cho diễn viên ${spec.performerHeightCm} cm.`,
+      category: 'AI Thiết kế',
+      createdAt: now,
+      updatedAt: now,
+      parts: allParts,
+      compartments: allComps,
+      motionSteps,
+    },
+    notes,
+  };
+}
+
+// =========================================================================
+// STAGE PERFORMANCE SCRIPTS, SIGHTLINE TIPS & 3-VARIANT DESIGN STUDIO
+// =========================================================================
+
+function buildStagecraftGuidance(spec: IllusionBlueprintSpec): {
+  performanceScript: string[];
+  sightlineTips: string[];
+} {
+  const speedText =
+    spec.speedProfile === 'flash'
+      ? 'Nhịp diễn nhanh dứt khoát (Flash tempo)'
+      : spec.speedProfile === 'dramatic'
+        ? 'Nhịp diễn chậm tạo căng thẳng (Dramatic tempo)'
+        : 'Nhịp diễn tiêu chuẩn sân khấu';
+
+  const scriptMap: Record<IllusionArchetype, string[]> = {
+    sawing_horizontal: [
+      'Cue 1 (0.0s): Trợ lý bước vào nằm trên bàn đế, khóa kín 2 hộp thân trên và thân dưới.',
+      'Cue 2 (1.5s): Cắm lưỡi dao thép vào rãnh trung tâm, ra hiệu trống dồn.',
+      `Cue 3 (2.8s): Tách đôi 2 hộp ra xa ${spec.slideDistanceCm} cm, đi xuyên qua khe trống ở giữa để khán giả xác nhận.`,
+    ],
+    sword_box: [
+      'Cue 1 (0.0s): Mở cửa hộp cho khán giả kiểm tra, trợ lý ngồi thu gọn vào vùng an toàn.',
+      `Cue 2 (1.4s): Đâm lần lượt ${spec.bladeCount} thanh kiếm thép xuyên qua khe gia công tầng trên theo nhịp trống.`,
+      'Cue 3 (cuối): Mở cửa chứng minh các lưỡi kiếm phủ kín khoang, sau đó rút kiếm và mở khóa.',
+    ],
+    zigzag_vertical: [
+      'Cue 1 (0.0s): Trợ lý đứng vào tủ, đóng cửa khoang giữa & khoang trên, ép người vào khoang lưng Black Art.',
+      'Cue 2 (1.1s): Đẩy đồng thời 2 lưỡi dao thép cắt chia tủ thành 3 tầng độc lập.',
+      `Cue 3 (2.5s): Trượt khoang giữa sang phải ${spec.slideDistanceCm} cm, mở cửa kiểm tra tay/bụng rồi kéo về tâm.`,
+    ],
+    mirror_production: [
+      'Cue 1 (0.0s): Mở cửa trước & nắp hộp — gương 45° phản chiếu vách hông tạo ảo giác hộp hoàn toàn trống rỗng.',
+      'Cue 2 (1.5s): Đóng cửa kín, đánh sáng flash hoặc khói sân khấu.',
+      `Cue 3 (2.6s): Bật nắp hộp & đẩy bệ nâng trợ lý trồi lên cao ${spec.liftHeightCm} cm trong tiếng pháo sáng.`,
+    ],
+    sub_trunk: [
+      'Cue 1 (0.0s): Đóng nắp & khóa hòm, trợ lý trốn sẵn bên trong chuẩn bị bật cửa bí mật.',
+      'Cue 2 (1.2s): Kéo rèm nhung che kín toàn bộ hòm trong tích tắc (< 1.5 giây).',
+      'Cue 3 (2.2s): Rút rèm xuống — hoán đổi vị trí hoàn toàn giữa ảo thuật gia và trợ lý.',
+    ],
+    levitation_table: [
+      'Cue 1 (0.0s): Trợ lý nằm vào khoang đế, phủ khăn che mặt bàn tạo điểm nhìn.',
+      `Cue 2 (1.0s): Kích hoạt trụ thủy lực nâng mặt bàn bay lơ lửng lên cao ${spec.liftHeightCm} cm.`,
+      'Cue 3 (2.5s): Nghiêng đồng bộ mặt bàn + viền nhôm chứng minh không có dây treo từ trần.',
+    ],
+    vanishing_cage: [
+      'Cue 1 (0.0s): Trợ lý bước vào lồng khung thoáng nhìn xuyên thấu, đóng khóa cửa trước.',
+      'Cue 2 (1.2s): Kéo màn rèm nhung phủ kín mặt trước trong 1 giây, trợ lý trượt xuống bệ rỗng.',
+      'Cue 3 (2.3s): Giật nhanh màn rèm — lồng trống hoàn toàn trước ánh đèn rọi.',
+    ],
+    teleport_cabinet: [
+      'Cue 1 (0.0s): Mở rộng cửa trước cho khán giả quan sát lòng tủ trống.',
+      'Cue 2 (1.5s): Đóng cửa nhanh, trợ lý bước từ khoang đứng Black Art phía sau ra lòng tủ chính.',
+      'Cue 3 (cuối): Mở bung 2 cánh cửa tạo màn xuất hiện đầy ấn tượng.',
+    ],
+    origami_box: [
+      'Cue 1 (0.0s): Mở nắp gập & cửa hộp Origami cho thấy không gian bên trong cực nhỏ gọn.',
+      'Cue 2 (1.4s): Gập kín hộp, ra hiệu trợ lý thu người xuống tầng dưới.',
+      `Cue 3 (2.5s): Đâm dứt khoát ${clamp(spec.bladeCount, 2, 4)} kiếm thép qua khe tầng trên rồi bật nắp xuất hiện.`,
+    ],
+    modern_art: [
+      'Cue 1 (0.2s): Đẩy lưỡi dao thép cắt ngang mặt bàn giữa phần trên và phần dưới.',
+      `Cue 2 (1.4s): Trượt toàn bộ khoang thân trên sang phải ${spec.slideDistanceCm} cm ra trên khoảng không thoáng.`,
+      'Cue 3 (3.1s): Mở cửa khoang trên cho khán giả thấy khoảng trống phía dưới rồi ghép lại nguyên vẹn.',
+    ],
+    guillotine_stage: [
+      'Cue 1 (0.0s): Mở thanh gông cổ, trợ lý vào vị trí quỳ sau rãnh an toàn, hạ chốt khóa gông.',
+      'Cue 2 (2.3s): Đếm ngược 3-2-1 và thả lưỡi dao thép rơi dứt khoát xuyên qua khe gông!',
+      'Cue 3 (3.1s): Mở tấm chắn trước chứng minh an toàn tuyệt đối rồi kéo lưỡi dao lên.',
+    ],
+    twin_teleport: [
+      'Cue 1 (0.0s): Mở Tủ Trái mời diễn viên bước vào; mở Tủ Phải chứng minh trống rỗng.',
+      'Cue 2 (2.5s): Đóng kín cả hai tủ đặt cách nhau 92 cm dưới ánh đèn spotlight đôi.',
+      'Cue 3 (3.5s): Bung đồng bộ cửa cả 2 tủ cùng lúc — diễn viên biến mất bên trái và xuất hiện ngay bên phải!',
+    ],
+  };
+
+  const sightlineTips = [
+    `${speedText} — bật lớp "Tầm nhìn" 3D (Trái 35° / Chính diện 0° / Phải 35°) để rà soát góc khán giả hai cánh.`,
+    'Đặt đèn rọi (spotlight) hơi nghiêng từ trên xuống trước đạo cụ, tránh chiếu thẳng trực diện vào vách Black Art phía sau.',
+    spec.baseStyle === 'wheeled_plinth'
+      ? 'Luôn gạt chốt khóa cả 4 bánh xe trước khi kích hoạt bước trượt/đâm kiếm.'
+      : 'Kiểm tra độ phẳng mặt sàn tại cả 4 chân đế để giữ biên độ chống lật ổn định tối đa.',
+  ];
+
+  return {
+    performanceScript: scriptMap[spec.archetype],
+    sightlineTips,
+  };
+}
+
+function applySpeedProfile(steps: MotionStep[], profile: SpeedProfile): MotionStep[] {
+  const factor = profile === 'flash' ? 0.68 : profile === 'dramatic' ? 1.35 : 1.0;
+  if (factor === 1.0) return steps;
+  return steps.map((st) => ({
+    ...st,
+    startTime: r1(st.startTime * factor),
+    duration: Math.max(0.2, r1(st.duration * factor)),
+  }));
+}
+
+// =========================================================================
 // VERIFICATION GATE & MASTER BUILD ENTRYPOINT
 // =========================================================================
 
@@ -3280,17 +4877,84 @@ export function buildIllusionFromSpec(spec: IllusionBlueprintSpec): IdeaBuildRes
     case 'teleport_cabinet':
       built = buildTeleportCabinet(spec);
       break;
+    case 'origami_box':
+      built = buildOrigamiBox(spec);
+      break;
+    case 'modern_art':
+      built = buildModernArt(spec);
+      break;
+    case 'guillotine_stage':
+      built = buildStageGuillotine(spec);
+      break;
+    case 'twin_teleport':
+      built = buildTwinTeleportCabinets(spec);
+      break;
     case 'levitation_table':
     default:
       built = buildLevitationParametric(spec);
       break;
   }
 
+  built.project.motionSteps = applySpeedProfile(built.project.motionSteps, spec.speedProfile ?? 'standard');
+
   const verification = verifyIllusionProject(built.project);
+  const guidance = buildStagecraftGuidance(spec);
   return {
     project: built.project,
     spec,
     verification,
     engineeringNotes: built.notes,
+    performanceScript: guidance.performanceScript,
+    sightlineTips: guidance.sightlineTips,
+    sourceEngine: 'parametric',
   };
+}
+
+export function generateThreeDesignVariants(baseSpec: IllusionBlueprintSpec): DesignVariantOption[] {
+  const standardSpec: IllusionBlueprintSpec = { ...baseSpec };
+
+  const touringSpec: IllusionBlueprintSpec = {
+    ...baseSpec,
+    projectName: `${ARCHETYPE_META[baseSpec.archetype].shortLabel} • Lưu diễn nhẹ`,
+    primaryMaterial: 'plywood',
+    trimMaterial: 'aluminum',
+    baseStyle: 'wheeled_plinth',
+    addCurtainRig: false,
+    speedProfile: 'flash',
+  };
+
+  const grandShowSpec: IllusionBlueprintSpec = {
+    ...baseSpec,
+    projectName: `${ARCHETYPE_META[baseSpec.archetype].shortLabel} • Grand Show`,
+    doorStyle: 'double_wing',
+    trimMaterial: 'steel',
+    addCurtainRig: true,
+    slideDistanceCm: clamp(baseSpec.slideDistanceCm + 6, 30, 56),
+    liftHeightCm: clamp(baseSpec.liftHeightCm + 8, 50, 92),
+    speedProfile: 'dramatic',
+  };
+
+  return [
+    {
+      id: 'standard',
+      badge: 'Đề xuất chuẩn',
+      title: 'Phương án A — Tiêu chuẩn',
+      subtitle: 'Cân bằng đúng theo mô tả ý tưởng, độ bền và chi phí xưởng.',
+      result: buildIllusionFromSpec(standardSpec),
+    },
+    {
+      id: 'touring',
+      badge: 'Tối ưu cân nặng',
+      title: 'Phương án B — Siêu nhẹ lưu diễn',
+      subtitle: 'Ván ép Plywood + khung nhôm + bánh xe khóa + nhịp diễn nhanh.',
+      result: buildIllusionFromSpec(touringSpec),
+    },
+    {
+      id: 'grand_show',
+      badge: 'Sân khấu lớn',
+      title: 'Phương án C — Grand Show',
+      subtitle: 'Cửa 2 cánh đối xứng + giàn rèm nhung thả nhanh + viền thép kịch tính.',
+      result: buildIllusionFromSpec(grandShowSpec),
+    },
+  ];
 }

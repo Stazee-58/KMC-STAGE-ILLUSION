@@ -136,6 +136,7 @@ interface ProjectStore {
   setProjectModalOpen: (open: boolean) => void;
   setIdeaModalOpen: (open: boolean) => void;
   loadGeneratedProject: (project: IllusionProject, autoSimulate?: boolean) => void;
+  replaceActiveProject: (project: IllusionProject) => void;
   setSelectedPartId: (id: string | null) => void;
   setSelectedCompartmentId: (id: string | null) => void;
   setSelectedStepId: (id: string | null) => void;
@@ -401,6 +402,31 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       isPlaying: autoSimulate,
       cameraPreset: 'free',
       cameraRequestId: get().cameraRequestId + 1,
+    });
+  },
+  replaceActiveProject: (updated) => {
+    const state = get();
+    const current = state.projects.find((p) => p.id === state.activeProjectId);
+    const pastStack = current
+      ? [...state.pastStack.slice(-(MAX_HISTORY - 1)), cloneParts(current.parts)]
+      : state.pastStack;
+    const nextProject: IllusionProject = {
+      ...updated,
+      id: state.activeProjectId,
+      updatedAt: Date.now(),
+    };
+    const projects = state.projects.map((p) => (p.id === state.activeProjectId ? nextProject : p));
+    saveData(projects, state.activeProjectId);
+    set({
+      projects,
+      pastStack,
+      futureStack: [],
+      selectedPartId: null,
+      selectedCompartmentId: null,
+      selectedStepId: nextProject.motionSteps[0]?.id ?? null,
+      collisionNotice: null,
+      currentTime: 0,
+      isPlaying: false,
     });
   },
   setSelectedPartId: (id) =>
