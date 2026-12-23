@@ -23,153 +23,197 @@ function PerformerFigure({
   color: string;
 }) {
   const s = Math.max(0.75, Math.min(1.25, heightCm / 165));
-  const headColor = color;
   const matProps = {
     color,
-    roughness: 0.55,
-    metalness: 0.1,
+    roughness: 0.48,
+    metalness: 0.14,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.9,
+  };
+  const jointProps = {
+    color: '#0e7490',
+    roughness: 0.4,
+    metalness: 0.3,
+    transparent: true,
+    opacity: 0.95,
   };
 
   if (pose === 'standing') {
     return (
       <group scale={[s, s, s]}>
-        {/* Feet & legs */}
-        <mesh position={[-0.075, -0.4, 0]}>
-          <capsuleGeometry args={[0.048, 0.66, 6, 10]} />
+        {([-0.075, 0.075] as const).map((x, idx) => (
+          <group key={idx} position={[x, 0, 0]}>
+            <mesh position={[0, -0.78, 0.02]}>
+              <boxGeometry args={[0.07, 0.055, 0.14]} />
+              <meshStandardMaterial {...jointProps} />
+            </mesh>
+            <mesh position={[0, -0.59, 0]}>
+              <cylinderGeometry args={[0.044, 0.036, 0.34, 12]} />
+              <meshStandardMaterial {...matProps} />
+            </mesh>
+            <mesh position={[0, -0.4, 0.008]}>
+              <sphereGeometry args={[0.046, 12, 12]} />
+              <meshStandardMaterial {...jointProps} />
+            </mesh>
+            <mesh position={[0, -0.2, 0]}>
+              <cylinderGeometry args={[0.058, 0.045, 0.36, 12]} />
+              <meshStandardMaterial {...matProps} />
+            </mesh>
+          </group>
+        ))}
+        <mesh position={[0, 0.02, 0]}>
+          <cylinderGeometry args={[0.125, 0.11, 0.12, 16]} />
+          <meshStandardMaterial {...jointProps} />
+        </mesh>
+        <mesh position={[0, 0.28, 0]}>
+          <cylinderGeometry args={[0.145, 0.115, 0.38, 16]} />
           <meshStandardMaterial {...matProps} />
         </mesh>
-        <mesh position={[0.075, -0.4, 0]}>
-          <capsuleGeometry args={[0.048, 0.66, 6, 10]} />
-          <meshStandardMaterial {...matProps} />
-        </mesh>
-        {/* Torso */}
-        <mesh position={[0, 0.24, 0]}>
-          <capsuleGeometry args={[0.12, 0.34, 6, 12]} />
-          <meshStandardMaterial {...matProps} />
-        </mesh>
-        {/* Arms */}
-        <mesh position={[-0.165, 0.2, 0]} rotation={[0, 0, -0.05]}>
-          <capsuleGeometry args={[0.036, 0.44, 6, 10]} />
-          <meshStandardMaterial {...matProps} />
-        </mesh>
-        <mesh position={[0.165, 0.2, 0]} rotation={[0, 0, 0.05]}>
-          <capsuleGeometry args={[0.036, 0.44, 6, 10]} />
-          <meshStandardMaterial {...matProps} />
-        </mesh>
-        {/* Head */}
+        {([-1, 1] as const).map((side) => (
+          <group key={side}>
+            <mesh position={[side * 0.165, 0.44, 0]}>
+              <sphereGeometry args={[0.042, 10, 10]} />
+              <meshStandardMaterial {...jointProps} />
+            </mesh>
+            <mesh position={[side * 0.175, 0.24, 0]} rotation={[0, 0, side * 0.04]}>
+              <capsuleGeometry args={[0.035, 0.36, 6, 10]} />
+              <meshStandardMaterial {...matProps} />
+            </mesh>
+          </group>
+        ))}
         <mesh position={[0, 0.67, 0]}>
           <sphereGeometry args={[0.095, 16, 16]} />
-          <meshStandardMaterial {...matProps} color={headColor} />
+          <meshStandardMaterial {...matProps} />
+        </mesh>
+        <mesh position={[0, 0.675, 0.082]}>
+          <boxGeometry args={[0.11, 0.03, 0.026]} />
+          <meshStandardMaterial color="#f8fafc" roughness={0.2} metalness={0.5} />
         </mesh>
       </group>
     );
   }
 
   if (pose === 'zig_zag_lean') {
-    // Narrow S-lean tucked neatly inside a slim vertical rear baffle (34 x 164 x 26 cm)
     return (
       <group scale={[s, s, s]}>
-        {/* Legs slightly angled */}
-        <mesh position={[-0.06, -0.39, 0.015]} rotation={[0, 0, 0.06]}>
-          <capsuleGeometry args={[0.044, 0.64, 6, 10]} />
-          <meshStandardMaterial {...matProps} />
-        </mesh>
-        <mesh position={[0.06, -0.39, -0.01]} rotation={[0, 0, 0.04]}>
-          <capsuleGeometry args={[0.044, 0.64, 6, 10]} />
-          <meshStandardMaterial {...matProps} />
-        </mesh>
-        {/* Torso leaned slightly sideways into rear spine */}
+        {([-0.058, 0.058] as const).map((x, idx) => (
+          <group key={idx} position={[x, 0, 0]}>
+            <mesh position={[0, -0.77, 0.02]}>
+              <boxGeometry args={[0.064, 0.05, 0.13]} />
+              <meshStandardMaterial {...jointProps} />
+            </mesh>
+            <mesh position={[0.01, -0.4, 0]} rotation={[0, 0, 0.05]}>
+              <capsuleGeometry args={[0.043, 0.62, 6, 10]} />
+              <meshStandardMaterial {...matProps} />
+            </mesh>
+            <mesh position={[0.015, -0.4, 0.015]}>
+              <sphereGeometry args={[0.042, 10, 10]} />
+              <meshStandardMaterial {...jointProps} />
+            </mesh>
+          </group>
+        ))}
         <mesh position={[0.02, 0.22, 0]} rotation={[0, 0, -0.09]}>
-          <capsuleGeometry args={[0.105, 0.34, 6, 12]} />
+          <cylinderGeometry args={[0.125, 0.102, 0.42, 16]} />
           <meshStandardMaterial {...matProps} />
         </mesh>
-        {/* Arms pressed close in front of torso */}
-        <mesh position={[-0.085, 0.2, 0.065]} rotation={[0.15, 0, -0.06]}>
-          <capsuleGeometry args={[0.032, 0.4, 6, 10]} />
-          <meshStandardMaterial {...matProps} />
-        </mesh>
-        <mesh position={[0.1, 0.2, 0.065]} rotation={[0.15, 0, 0.06]}>
-          <capsuleGeometry args={[0.032, 0.4, 6, 10]} />
-          <meshStandardMaterial {...matProps} />
-        </mesh>
-        {/* Head tucked inline */}
+        {([-0.085, 0.1] as const).map((x, i) => (
+          <mesh key={i} position={[x, 0.2, 0.065]} rotation={[0.16, 0, i === 0 ? -0.06 : 0.06]}>
+            <capsuleGeometry args={[0.031, 0.38, 6, 10]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+        ))}
         <mesh position={[-0.015, 0.64, 0]}>
           <sphereGeometry args={[0.088, 16, 16]} />
-          <meshStandardMaterial {...matProps} color={headColor} />
+          <meshStandardMaterial {...matProps} />
+        </mesh>
+        <mesh position={[-0.015, 0.645, 0.075]}>
+          <boxGeometry args={[0.1, 0.028, 0.024]} />
+          <meshStandardMaterial color="#f8fafc" roughness={0.2} metalness={0.5} />
         </mesh>
       </group>
     );
   }
 
   if (pose === 'crouched') {
-    // Tightly crouched performer inside ~50 x 56 x 38 cm chamber
     return (
       <group scale={[s, s, s]}>
-        {/* Folded thighs & calves tucked */}
-        <mesh position={[-0.085, -0.14, 0.02]} rotation={[Math.PI / 2 - 0.28, 0, 0]}>
-          <capsuleGeometry args={[0.048, 0.2, 6, 10]} />
-          <meshStandardMaterial {...matProps} />
-        </mesh>
-        <mesh position={[0.085, -0.14, 0.02]} rotation={[Math.PI / 2 - 0.28, 0, 0]}>
-          <capsuleGeometry args={[0.048, 0.2, 6, 10]} />
-          <meshStandardMaterial {...matProps} />
-        </mesh>
-        {/* Angled hunched torso */}
-        <mesh position={[0, -0.01, -0.06]} rotation={[0.55, 0, 0]}>
-          <capsuleGeometry args={[0.105, 0.22, 6, 12]} />
+        {([-0.082, 0.082] as const).map((x, idx) => (
+          <group key={idx} position={[x, 0, 0]}>
+            {/* Folded thigh */}
+            <mesh position={[0, -0.13, 0.02]} rotation={[Math.PI / 2 - 0.35, 0, 0]}>
+              <capsuleGeometry args={[0.048, 0.2, 6, 10]} />
+              <meshStandardMaterial {...matProps} />
+            </mesh>
+            {/* Knee sphere */}
+            <mesh position={[0, -0.08, 0.12]}>
+              <sphereGeometry args={[0.045, 10, 10]} />
+              <meshStandardMaterial {...jointProps} />
+            </mesh>
+            {/* Tucked calf & foot */}
+            <mesh position={[0, -0.18, 0.07]} rotation={[-0.3, 0, 0]}>
+              <capsuleGeometry args={[0.04, 0.16, 6, 10]} />
+              <meshStandardMaterial {...matProps} />
+            </mesh>
+          </group>
+        ))}
+        {/* Hunched torso */}
+        <mesh position={[0, -0.01, -0.065]} rotation={[0.52, 0, 0]}>
+          <cylinderGeometry args={[0.12, 0.105, 0.3, 14]} />
           <meshStandardMaterial {...matProps} />
         </mesh>
         {/* Arms hugging knees */}
-        <mesh position={[-0.13, -0.04, 0.04]} rotation={[1.05, 0, -0.1]}>
-          <capsuleGeometry args={[0.034, 0.22, 6, 10]} />
-          <meshStandardMaterial {...matProps} />
-        </mesh>
-        <mesh position={[0.13, -0.04, 0.04]} rotation={[1.05, 0, 0.1]}>
-          <capsuleGeometry args={[0.034, 0.22, 6, 10]} />
-          <meshStandardMaterial {...matProps} />
-        </mesh>
-        {/* Head tucked low & forward */}
-        <mesh position={[0, 0.17, 0.04]}>
+        {([-1, 1] as const).map((side) => (
+          <mesh key={side} position={[side * 0.13, -0.03, 0.04]} rotation={[1.05, 0, side * 0.1]}>
+            <capsuleGeometry args={[0.033, 0.22, 6, 10]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+        ))}
+        {/* Head tucked forward */}
+        <mesh position={[0, 0.165, 0.045]}>
           <sphereGeometry args={[0.086, 16, 16]} />
-          <meshStandardMaterial {...matProps} color={headColor} />
+          <meshStandardMaterial {...matProps} />
+        </mesh>
+        <mesh position={[0, 0.155, 0.12]}>
+          <boxGeometry args={[0.095, 0.025, 0.022]} />
+          <meshStandardMaterial color="#f8fafc" roughness={0.2} metalness={0.5} />
         </mesh>
       </group>
     );
   }
 
-  // 'lying' — horizontal figure along X axis (~158 x 30 x 42 cm)
+  // 'lying' — horizontal anatomical figure along X axis (~158 x 30 x 42 cm)
   return (
     <group scale={[s, s, s]}>
-      {/* Head at -X */}
       <mesh position={[-0.63, 0.01, 0]}>
         <sphereGeometry args={[0.088, 16, 16]} />
-        <meshStandardMaterial {...matProps} color={headColor} />
+        <meshStandardMaterial {...matProps} />
       </mesh>
-      {/* Torso along X */}
+      <mesh position={[-0.63, 0.086, 0]}>
+        <boxGeometry args={[0.03, 0.024, 0.1]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.2} metalness={0.5} />
+      </mesh>
       <mesh position={[-0.24, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-        <capsuleGeometry args={[0.105, 0.34, 6, 12]} />
+        <cylinderGeometry args={[0.125, 0.105, 0.42, 16]} />
         <meshStandardMaterial {...matProps} />
       </mesh>
-      {/* Arms tucked alongside torso */}
-      <mesh position={[-0.22, 0.02, 0.14]} rotation={[0, 0, Math.PI / 2]}>
-        <capsuleGeometry args={[0.034, 0.36, 6, 10]} />
-        <meshStandardMaterial {...matProps} />
-      </mesh>
-      <mesh position={[-0.22, 0.02, -0.14]} rotation={[0, 0, Math.PI / 2]}>
-        <capsuleGeometry args={[0.034, 0.36, 6, 10]} />
-        <meshStandardMaterial {...matProps} />
-      </mesh>
-      {/* Straight legs toward +X */}
-      <mesh position={[0.32, -0.01, 0.068]} rotation={[0, 0, Math.PI / 2]}>
-        <capsuleGeometry args={[0.045, 0.62, 6, 10]} />
-        <meshStandardMaterial {...matProps} />
-      </mesh>
-      <mesh position={[0.32, -0.01, -0.068]} rotation={[0, 0, Math.PI / 2]}>
-        <capsuleGeometry args={[0.045, 0.62, 6, 10]} />
-        <meshStandardMaterial {...matProps} />
-      </mesh>
+      {([-0.145, 0.145] as const).map((z, idx) => (
+        <mesh key={idx} position={[-0.22, 0.02, z]} rotation={[0, 0, Math.PI / 2]}>
+          <capsuleGeometry args={[0.033, 0.36, 6, 10]} />
+          <meshStandardMaterial {...matProps} />
+        </mesh>
+      ))}
+      {([-0.068, 0.068] as const).map((z, idx) => (
+        <group key={idx}>
+          <mesh position={[0.31, -0.01, z]} rotation={[0, 0, Math.PI / 2]}>
+            <capsuleGeometry args={[0.044, 0.6, 6, 10]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh position={[0.31, 0.01, z]}>
+            <sphereGeometry args={[0.042, 10, 10]} />
+            <meshStandardMaterial {...jointProps} />
+          </mesh>
+        </group>
+      ))}
     </group>
   );
 }

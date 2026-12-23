@@ -1,27 +1,39 @@
 import { useMemo, useState } from 'react';
 import {
   CheckCircle,
+  Crosshair,
   Cube,
   DownloadSimple,
   FileCsv,
   Ruler,
   Scales,
+  ShieldCheck,
   UserCircleDashed,
   Wallet,
   Warning,
+  Wrench,
 } from '@phosphor-icons/react';
 import { PART_ROLE_META, PART_SHAPE_LABELS, STAGE_MATERIALS } from '../../data/materials';
 import { useActiveProject, useProjectStore } from '../../store/useProjectStore';
 import type { PartRole } from '../../types/illusion';
-import { evaluateCompartmentFit, PERFORMER_POSE_META } from '../../utils/collision';
+import { getProjectDuration } from '../../utils/animation';
+import {
+  computeMinCompartmentClearanceCm,
+  evaluateCompartmentFit,
+  evaluateSceneAtTime,
+  PERFORMER_POSE_META,
+} from '../../utils/collision';
 import { exportCutListCsv, exportProjectJson } from '../../utils/export';
 import {
   calculatePartMetrics,
   calculateProjectSummary,
+  calculateStability,
+  estimateHardwareBom,
   formatLength,
   formatVnd,
   formatWeight,
 } from '../../utils/physics';
+import { BlueprintViews } from './BlueprintViews';
 
 export function SpecsDashboard() {
   const project = useActiveProject();
@@ -33,6 +45,58 @@ export function SpecsDashboard() {
   const [roleFilter, setRoleFilter] = useState<'all' | PartRole>('all');
 
   const summary = useMemo(() => calculateProjectSummary(project.parts), [project.parts]);
+  const stability = useMemo(() => calculateStability(project.parts), [project.parts]);
+  const hardwareBom = useMemo(() => estimateHardwareBom(project.parts), [project.parts]);
+
+  const timelineSafety = useMemo(() => {
+    const duration = getProjectDuration(project.motionSteps);
+    const compartments = project.compartments ?? [];
+    let minClearanceCm: number | null = null;
+    let worstTimeSec = 0;
+    let overlapSamples = 0;
+    let blockedSamples = 0;
+
+    const sampleCount = Math.max(8, Math.ceil(duration / 0.15));
+    for (let i = 0; i <= sampleCount; i++) {
+      const t = i === sampleCount ? duration : (duration * i) / sampleCount;
+      const evalRes = evaluateSceneAtTime(
+        project.parts,
+        project.motionSteps,
+        t,
+        true,
+        compartments
+      );
+      if (
+        evalRes.collisions.length > 0 ||
+        evalRes.floorViolations.length > 0 ||
+        evalRes.compartmentCollisions.length > 0
+      ) {
+        overlapSamples += 1;
+      }
+      if (evalRes.blockedMotions.length > 0) {
+        blockedSamples += 1;
+      }
+      const gap = computeMinCompartmentClearanceCm(
+        project.parts,
+        evalRes.transforms,
+        compartments,
+        evalRes.compartmentTransforms
+      );
+      if (gap !== null && (minClearanceCm === null || gap < minClearanceCm)) {
+        minClearanceCm = gap;
+        worstTimeSec = Math.round(t * 10) / 10;
+      }
+    }
+
+    return {
+      minClearanceCm,
+      worstTimeSec,
+      overlapSamples,
+      blockedSamples,
+      duration,
+      hasCompartments: compartments.some((c) => c.visible),
+    };
+  }, [project.parts, project.motionSteps, project.compartments]);
 
   const filteredParts = useMemo(() => {
     if (roleFilter === 'all') return project.parts;
@@ -127,6 +191,176 @@ export function SpecsDashboard() {
             <div className="mt-1 text-[11px] text-slate-500">Tham khảo chưa gồm nhân công</div>
           </div>
         </div>
+
+        {/* Fabrication Engineering & Safety Strip */}
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+          {/* Card 1: Center of Gravity & Anti-Tip Stability */}
+          <div className="rounded-xl border border-[#2a303d] bg-[#171a21] p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                <Crosshair size={16} weight="duotone" className="text-amber-400" />
+                Trọng tâm &amp; Độ ổn định lật
+              </div>
+              <span
+                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                  stability.isStable
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                    : 'border-rose-500/45 bg-rose-500/15 text-rose-300'
+                }`}
+              >
+                {stability.isStable ? (
+                  <CheckCircle size={11} weight="fill" />
+                ) : (
+                  <Warning size={11} weight="fill" />
+                )}
+                {stability.isStable ? 'Ổn định' : 'Cần gia trọng đáy'}
+              </span>
+            </div>
+
+            <div className="mt-3 grid grid-cols-3 gap-2 rounded-lg border border-[#2a303d] bg-[#111317] p-2.5 font-mono text-xs tabular-nums">
+              <div>
+                <div className="text-[10px] text-slate-500">CG trục X</div>
+                <div className="mt-0.5 font-semibold text-slate-100">
+                  {formatLength(stability.cog[0], unit)}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-500">Cao tâm Y</div>
+                <div className="mt-0.5 font-semibold text-amber-300">
+                  {formatLength(stability.cog[1], unit)}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-500">CG trục Z</div>
+                <div className="mt-0.5 font-semibold text-slate-100">
+                  {formatLength(stability.cog[2], unit)}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-400">
+              <span>
+                Đế đỡ:{' '}
+                <strong className="font-mono text-slate-200">
+                  {formatLength(stability.supportBounds.maxX - stability.supportBounds.minX, unit, false)}×
+                  {formatLength(stability.supportBounds.maxZ - stability.supportBounds.minZ, unit)}
+                </strong>
+              </span>
+              <span
+                className={`font-mono font-semibold tabular-nums ${
+                  stability.isStable ? 'text-emerald-400' : 'text-rose-400'
+                }`}
+              >
+                Biên lật {stability.marginCm >= 0 ? '+' : ''}
+                {formatLength(stability.marginCm, unit)}
+              </span>
+            </div>
+          </div>
+
+          {/* Card 2: Performer Dynamic Clearance Across Timeline */}
+          <div className="rounded-xl border border-[#2a303d] bg-[#171a21] p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                <ShieldCheck size={16} weight="duotone" className="text-cyan-400" />
+                An toàn chuyển động &amp; Hở diễn viên
+              </div>
+              <span
+                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                  timelineSafety.overlapSamples === 0 &&
+                  timelineSafety.blockedSamples === 0 &&
+                  (timelineSafety.minClearanceCm === null || timelineSafety.minClearanceCm > 0)
+                    ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300'
+                    : 'border-rose-500/45 bg-rose-500/15 text-rose-300'
+                }`}
+              >
+                {timelineSafety.overlapSamples === 0 && timelineSafety.blockedSamples === 0 ? (
+                  <CheckCircle size={11} weight="fill" />
+                ) : (
+                  <Warning size={11} weight="fill" />
+                )}
+                {timelineSafety.overlapSamples === 0 && timelineSafety.blockedSamples === 0
+                  ? '0 xuyên vật'
+                  : 'Có va chạm'}
+              </span>
+            </div>
+
+            <div className="mt-3 flex items-baseline justify-between rounded-lg border border-[#2a303d] bg-[#111317] px-3 py-2.5">
+              <div>
+                <div className="text-[10px] text-slate-500">Khoảng hở nhỏ nhất với ngăn người</div>
+                <div className="mt-0.5 font-mono text-lg font-bold text-white tabular-nums">
+                  {timelineSafety.hasCompartments && timelineSafety.minClearanceCm !== null
+                    ? formatLength(timelineSafety.minClearanceCm, unit)
+                    : '—'}
+                </div>
+              </div>
+              {timelineSafety.hasCompartments && timelineSafety.minClearanceCm !== null && (
+                <div className="text-right font-mono text-[11px] text-slate-400 tabular-nums">
+                  <div>Tại t = {timelineSafety.worstTimeSec.toFixed(1)}s</div>
+                  <div className="text-[10px] text-cyan-300">
+                    Quét 0 → {timelineSafety.duration.toFixed(1)}s
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-400">
+              <span>{project.motionSteps.length} bước chuyển động</span>
+              <span className="font-mono text-slate-300 tabular-nums">
+                {timelineSafety.overlapSamples} lỗi va chạm • {timelineSafety.blockedSamples} bị kẹt
+              </span>
+            </div>
+          </div>
+
+          {/* Card 3: Workshop Hardware BOM Estimate */}
+          <div className="rounded-xl border border-[#2a303d] bg-[#171a21] p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                <Wrench size={16} weight="duotone" className="text-amber-400" />
+                Phụ kiện cơ khí ước tính (BOM)
+              </div>
+              <span className="rounded border border-[#2a303d] bg-[#111317] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+                Xưởng cơ khí
+              </span>
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-lg border border-[#2a303d] bg-[#111317] px-3 py-2 text-[11px]">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">Bản lề inox</span>
+                <span className="font-mono font-semibold text-slate-100 tabular-nums">
+                  {hardwareBom.hinges} cái
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">Bánh xe khóa</span>
+                <span className="font-mono font-semibold text-slate-100 tabular-nums">
+                  {hardwareBom.casters} cái
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">Tay nắm / chốt</span>
+                <span className="font-mono font-semibold text-slate-100 tabular-nums">
+                  {hardwareBom.handles} bộ
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">Ke góc thép</span>
+                <span className="font-mono font-semibold text-slate-100 tabular-nums">
+                  {hardwareBom.cornerBrackets} cái
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-400">
+              <span>Vít gỗ / bu-lông M6 dự phòng</span>
+              <span className="font-mono font-semibold text-amber-300 tabular-nums">
+                ~{hardwareBom.fasteners} chiếc
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* 3-View 2D Technical CAD Blueprints */}
+        <BlueprintViews project={project} unit={unit} onSelectPart={handleJumpToPart} />
 
         {/* Material Breakdown */}
         <section className="rounded-xl border border-[#2a303d] bg-[#171a21] p-5">

@@ -1372,3 +1372,51 @@ export function evaluateSceneAtTime(
     collidingCompartmentIds,
   };
 }
+
+/**
+ * Computes exact minimum separation distance (in cm) between visible hidden compartments
+ * and their closest visible structural or moving part (excluding interior penetration -> 0).
+ */
+export function computeMinCompartmentClearanceCm(
+  parts: PropPart[],
+  partTransforms: Record<string, EvaluatedTransform>,
+  compartments: HiddenCompartment[],
+  compTransforms: Record<string, CompartmentTransform>
+): number | null {
+  const activeComps = compartments.filter((c) => c.visible);
+  if (activeComps.length === 0) return null;
+
+  let minGap = Infinity;
+
+  for (const comp of activeComps) {
+    const ctr = compTransforms[comp.id] ?? { position: comp.position, rotation: comp.rotation };
+    const cObb = getCompartmentCollider(comp, ctr, 0);
+    const cAabb = getObbAabb(cObb);
+
+    for (const part of parts) {
+      const tr = partTransforms[part.id] ?? {
+        position: part.position,
+        rotation: part.rotation,
+        opacityMultiplier: 1,
+      };
+      if (!isPartActiveCollider(part, tr)) continue;
+
+      const pObbs = getPartColliders(part, tr, 0);
+      for (const pObb of pObbs) {
+        if (testObbOverlap(cObb, pObb).overlapping) {
+          return 0;
+        }
+        const pAabb = getObbAabb(pObb);
+        const dx = Math.max(0, cAabb.minX - pAabb.maxX, pAabb.minX - cAabb.maxX);
+        const dy = Math.max(0, cAabb.minY - pAabb.maxY, pAabb.minY - cAabb.maxY);
+        const dz = Math.max(0, cAabb.minZ - pAabb.maxZ, pAabb.minZ - cAabb.maxZ);
+        const gap = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (gap > 0.001 && gap < minGap) {
+          minGap = gap;
+        }
+      }
+    }
+  }
+
+  return Number.isFinite(minGap) ? Math.round(minGap * 10) / 10 : null;
+}

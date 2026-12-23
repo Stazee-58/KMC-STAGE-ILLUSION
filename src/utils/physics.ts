@@ -35,6 +35,26 @@ export interface ProjectSummary {
   materialBreakdown: MaterialBreakdownItem[];
 }
 
+export interface StabilityAnalysis {
+  cog: [number, number, number]; // [x, y, z] cm
+  supportBounds: {
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+  };
+  isStable: boolean;
+  marginCm: number;
+}
+
+export interface HardwareBomEstimate {
+  hinges: number;
+  casters: number;
+  handles: number;
+  cornerBrackets: number;
+  fasteners: number;
+}
+
 export function calculatePartMetrics(part: PropPart): PartMetrics {
   const mat = STAGE_MATERIALS[part.materialId];
   const w = Math.max(0.1, part.dimensions[0]) / 100; // m
@@ -47,7 +67,6 @@ export function calculatePartMetrics(part: PropPart): PartMetrics {
   switch (part.shape) {
     case 'box': {
       volumeM3 = w * h * d;
-      // Use primary panel face area for thin panels, or surface area for thick blocks
       const minDim = Math.min(w, h, d);
       if (minDim <= 0.06) {
         areaM2 = Math.max(w * h, w * d, h * d);
@@ -82,20 +101,55 @@ export function calculatePartMetrics(part: PropPart): PartMetrics {
       break;
     }
     case 'mirror_panel': {
-      // Mirror is always modeled as sheet + backing thickness
       volumeM3 = w * h * Math.max(d, 0.008);
       areaM2 = w * h;
       break;
     }
     case 'curtain': {
-      // Account for pleat fullness ~1.35x width
-      volumeM3 = w * h * Math.min(d, 0.025) * 0.7;
+      volumeM3 = w * h * Math.min(d, 0.012) * 0.6;
       areaM2 = w * h * 1.35;
       break;
     }
   }
 
-  const weightKg = volumeM3 * mat.densityKgPerM3;
+  // Real stagecraft structural factor:
+  // Thick bases/columns/plinths are welded hollow tube or ribbed wooden torsion boxes,
+  // and theatrical mirrors, acrylic windows & blades are 3-5 mm real sheets rather than 20 mm solid slabs.
+  let structuralFillFactor = 1.0;
+  const minDimCm = Math.min(part.dimensions[0], part.dimensions[1], part.dimensions[2]);
+  if (part.materialId === 'steel') {
+    if (minDimCm > 3.5) {
+      structuralFillFactor = 0.085; // welded hollow 30x30x1.5mm steel chassis + skin
+    } else if (minDimCm <= 2.2) {
+      structuralFillFactor = 0.22; // 3mm stainless blade/sword sheet
+    } else {
+      structuralFillFactor = 0.25;
+    }
+  } else if (part.materialId === 'aluminum') {
+    if (minDimCm > 3.5) {
+      structuralFillFactor = 0.16; // hollow extruded 6061 aluminum profile
+    } else {
+      structuralFillFactor = 0.32;
+    }
+  } else if (part.materialId === 'plywood' || part.materialId === 'mdf') {
+    if (minDimCm > 6) {
+      structuralFillFactor = 0.24; // hollow ribbed stage torsion box / plinth (18mm skins + ribs)
+    } else if (minDimCm > 2.5) {
+      structuralFillFactor = 0.65; // standard 18mm stagecraft panel modeled at 3cm CAD thickness
+    }
+  } else if (
+    part.materialId === 'mirror' ||
+    part.materialId === 'acrylic' ||
+    part.materialId === 'glass'
+  ) {
+    if (minDimCm > 0.8) {
+      structuralFillFactor = Math.min(1.0, 0.5 / minDimCm); // real 5mm theatrical sheet
+    }
+  } else if (part.materialId === 'black_art' && minDimCm > 6) {
+    structuralFillFactor = 0.28; // hollow baffle wrapped in black velvet
+  }
+
+  const weightKg = volumeM3 * mat.densityKgPerM3 * structuralFillFactor;
   const costVnd = Math.round(areaM2 * mat.costVndPerM2);
 
   return {
@@ -207,6 +261,103 @@ export function calculateProjectSummary(parts: PropPart[]): ProjectSummary {
       size: [Math.max(0, maxX - minX), Math.max(0, maxY - minY), Math.max(0, maxZ - minZ)],
     },
     materialBreakdown,
+  };
+}
+
+/**
+ * Computes mass-weighted Center of Gravity and compares it against the ground support footprint.
+ */
+export function calculateStability(parts: PropPart[]): StabilityAnalysis {
+  if (parts.length === 0) {
+    return {
+      cog: [0, 0, 0],
+      supportBounds: { minX: 0, maxX: 0, minZ: 0, maxZ: 0 },
+      isStable: true,
+      marginCm: 0,
+    };
+  }
+
+  let totalMass = 0;
+  let wx = 0;
+  let wy = 0;
+  let wz = 0;
+
+  let supMinX = Infinity;
+  let supMaxX = -Infinity;
+  let supMinZ = Infinity;
+  let supMaxZ = -Infinity;
+
+  for (const part of parts) {
+    if (!part.visible) continue;
+    const m = Math.max(0.05, calculatePartMetrics(part).weightKg);
+    totalMass += m;
+    wx += part.position[0] * m;
+    wy += part.position[1] * m;
+    wz += part.position[2] * m;
+
+    const bottomY = part.position[1] - part.dimensions[1] / 2;
+    if (bottomY <= 12) {
+      supMinX = Math.min(supMinX, part.position[0] - part.dimensions[0] / 2);
+      supMaxX = Math.max(supMaxX, part.position[0] + part.dimensions[0] / 2);
+      supMinZ = Math.min(supMinZ, part.position[2] - part.dimensions[2] / 2);
+      supMaxZ = Math.max(supMaxZ, part.position[2] + part.dimensions[2] / 2);
+    }
+  }
+
+  // Fallback to overall footprint if no ground parts detected
+  if (!Number.isFinite(supMinX)) {
+    const s = calculateProjectSummary(parts);
+    supMinX = s.bounds.min[0];
+    supMaxX = s.bounds.max[0];
+    supMinZ = s.bounds.min[2];
+    supMaxZ = s.bounds.max[2];
+  }
+
+  const cgX = totalMass > 0 ? Math.round((wx / totalMass) * 10) / 10 : 0;
+  const cgY = totalMass > 0 ? Math.round((wy / totalMass) * 10) / 10 : 0;
+  const cgZ = totalMass > 0 ? Math.round((wz / totalMass) * 10) / 10 : 0;
+
+  const marginX = Math.min(cgX - supMinX, supMaxX - cgX);
+  const marginZ = Math.min(cgZ - supMinZ, supMaxZ - cgZ);
+  const marginCm = Math.round(Math.min(marginX, marginZ) * 10) / 10;
+
+  return {
+    cog: [cgX, cgY, cgZ],
+    supportBounds: { minX: supMinX, maxX: supMaxX, minZ: supMinZ, maxZ: supMaxZ },
+    isStable: marginCm >= 2,
+    marginCm,
+  };
+}
+
+export function estimateHardwareBom(parts: PropPart[]): HardwareBomEstimate {
+  let hinges = 0;
+  let casters = 0;
+  let handles = 0;
+  let cornerBrackets = 0;
+
+  for (const p of parts) {
+    if (p.pivot !== 'center' && (p.role === 'moving' || p.role === 'secret')) {
+      hinges += 2;
+      handles += 1;
+    }
+    if (p.shape === 'cylinder' && p.position[1] <= 5 && p.dimensions[1] <= 8) {
+      casters += 1;
+    }
+    if (p.materialId === 'steel' && Math.min(...p.dimensions) <= 2.2 && p.role === 'moving') {
+      handles += 1;
+    }
+    if ((p.shape === 'box' || p.shape === 'frame') && p.role === 'shell') {
+      cornerBrackets += 2;
+    }
+  }
+
+  const fasteners = Math.max(12, parts.length * 6 + hinges * 4 + cornerBrackets * 2);
+  return {
+    hinges,
+    casters,
+    handles,
+    cornerBrackets,
+    fasteners,
   };
 }
 

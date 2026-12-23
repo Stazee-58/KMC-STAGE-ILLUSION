@@ -7,6 +7,7 @@ import { useProjectStore } from '../../store/useProjectStore';
 import type { PropPart } from '../../types/illusion';
 import { type EvaluatedTransform, getPivotOffsetCm } from '../../utils/animation';
 import { computePartWorldFrame } from '../../utils/collision';
+import { getMaterialTextures } from '../../utils/textures';
 
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
@@ -210,16 +211,40 @@ export function PropPartMesh({
   const showEdgeHighlight = isSelected || isSecretXray || isColliding;
   const edgeColor = isColliding ? '#ef4444' : isSelected ? '#f59e0b' : '#fbbf24';
 
+  const textures = useMemo(() => getMaterialTextures(part.materialId), [part.materialId]);
+
   const sharedMaterialProps = {
     color: isSecretXray ? '#f59e0b' : color,
     roughness: materialDef.roughness,
     metalness: materialDef.metalness,
+    map: isSecretXray ? undefined : textures.map,
+    bumpMap: isSecretXray ? undefined : textures.bumpMap,
+    bumpScale: textures.bumpScale ?? 0,
     transparent: isTransparent,
     opacity: finalOpacity,
     depthWrite: !isShellXray && finalOpacity > 0.65,
     emissive: isColliding ? '#7f1d1d' : isSecretXray ? '#92400e' : '#000000',
     emissiveIntensity: isColliding ? 0.35 : isSecretXray ? 0.35 : 0,
   };
+
+  // Detect pure-visual stagecraft hardware details (zero collision footprint)
+  const isHingedFrontDoor =
+    part.shape === 'box' &&
+    (part.pivot === 'left' || part.pivot === 'right') &&
+    part.dimensions[2] <= 4 &&
+    part.dimensions[0] >= 25 &&
+    part.dimensions[1] >= 25;
+
+  const isSteelBladeOrSword =
+    part.shape === 'box' &&
+    part.materialId === 'steel' &&
+    part.role === 'moving' &&
+    (part.dimensions[1] <= 2.2 || part.dimensions[0] <= 2.2);
+
+  const isFloorCaster =
+    part.shape === 'cylinder' &&
+    part.position[1] <= 5.5 &&
+    part.dimensions[1] <= 8;
 
   const showGizmo =
     isSelected &&
@@ -239,19 +264,119 @@ export function PropPartMesh({
       >
         <group position={[-px, -py, -pz]}>
           {part.shape === 'box' && (
-            <mesh castShadow={!isShellXray} receiveShadow>
-              <boxGeometry args={[w, h, d]} />
-              <meshStandardMaterial {...sharedMaterialProps} />
-              {showEdgeHighlight && <Edges scale={1.004} color={edgeColor} threshold={15} />}
-            </mesh>
+            <group>
+              <mesh castShadow={!isShellXray} receiveShadow>
+                <boxGeometry args={[w, h, d]} />
+                <meshStandardMaterial {...sharedMaterialProps} />
+                <Edges
+                  scale={1.003}
+                  color={showEdgeHighlight ? edgeColor : '#090b10'}
+                  threshold={20}
+                />
+              </mesh>
+
+              {/* Stagecraft door hardware: stainless barrel hinges + brass latch pull */}
+              {isHingedFrontDoor && !isShellXray && (
+                <group>
+                  {([-h * 0.3, h * 0.3] as const).map((hy, idx) => (
+                    <mesh
+                      key={idx}
+                      position={[part.pivot === 'left' ? -w / 2 : w / 2, hy, d / 2 + 0.005]}
+                    >
+                      <cylinderGeometry args={[0.007, 0.007, 0.055, 10]} />
+                      <meshStandardMaterial color="#cbd5e1" metalness={0.92} roughness={0.22} />
+                    </mesh>
+                  ))}
+                  {/* Front handle bar */}
+                  <mesh
+                    position={[
+                      part.pivot === 'left' ? w / 2 - 0.055 : -w / 2 + 0.055,
+                      0,
+                      d / 2 + 0.018,
+                    ]}
+                  >
+                    <boxGeometry args={[0.014, 0.11, 0.012]} />
+                    <meshStandardMaterial color="#d97706" metalness={0.85} roughness={0.25} />
+                  </mesh>
+                  <mesh
+                    position={[
+                      part.pivot === 'left' ? w / 2 - 0.055 : -w / 2 + 0.055,
+                      0.042,
+                      d / 2 + 0.008,
+                    ]}
+                  >
+                    <boxGeometry args={[0.012, 0.012, 0.016]} />
+                    <meshStandardMaterial color="#d97706" metalness={0.85} roughness={0.25} />
+                  </mesh>
+                  <mesh
+                    position={[
+                      part.pivot === 'left' ? w / 2 - 0.055 : -w / 2 + 0.055,
+                      -0.042,
+                      d / 2 + 0.008,
+                    ]}
+                  >
+                    <boxGeometry args={[0.012, 0.012, 0.016]} />
+                    <meshStandardMaterial color="#d97706" metalness={0.85} roughness={0.25} />
+                  </mesh>
+                </group>
+              )}
+
+              {/* Machined theatrical grip handle on cutting blades & swords */}
+              {isSteelBladeOrSword && (
+                <group>
+                  {part.dimensions[1] <= 2.2 ? (
+                    // Horizontal blade or sword
+                    <mesh
+                      position={[
+                        part.position[0] > 0 ? w / 2 + 0.02 : -w / 2 - 0.02,
+                        0,
+                        0,
+                      ]}
+                    >
+                      <boxGeometry args={[0.036, 0.032, Math.min(d * 0.65, 0.18)]} />
+                      <meshStandardMaterial color="#d97706" metalness={0.78} roughness={0.3} />
+                    </mesh>
+                  ) : (
+                    // Vertical dividing blade (e.g. Sawing in Half)
+                    <mesh position={[0, h / 2 + 0.02, 0]}>
+                      <boxGeometry args={[0.034, 0.034, Math.min(d * 0.45, 0.28)]} />
+                      <meshStandardMaterial color="#d97706" metalness={0.78} roughness={0.3} />
+                    </mesh>
+                  )}
+                </group>
+              )}
+            </group>
           )}
 
           {part.shape === 'cylinder' && (
-            <mesh castShadow={!isShellXray} receiveShadow>
-              <cylinderGeometry args={[w / 2, w / 2, h, 32]} />
-              <meshStandardMaterial {...sharedMaterialProps} />
-              {showEdgeHighlight && <Edges scale={1.004} color={edgeColor} threshold={25} />}
-            </mesh>
+            <group>
+              {isFloorCaster ? (
+                <group>
+                  {/* Top mounting plate */}
+                  <mesh position={[0, h / 2 - 0.006, 0]} castShadow>
+                    <boxGeometry args={[w * 0.9, 0.012, d * 0.9]} />
+                    <meshStandardMaterial color="#475569" metalness={0.85} roughness={0.3} />
+                  </mesh>
+                  {/* Rubber wheel oriented vertically */}
+                  <mesh position={[0, -0.004, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+                    <cylinderGeometry args={[h * 0.44, h * 0.44, w * 0.34, 20]} />
+                    <meshStandardMaterial color="#0f1116" roughness={0.92} metalness={0.05} />
+                    {showEdgeHighlight && <Edges scale={1.01} color={edgeColor} />}
+                  </mesh>
+                  {/* Metallic hub */}
+                  <mesh position={[0, -0.004, 0]} rotation={[Math.PI / 2, 0, 0]}>
+                    <cylinderGeometry args={[h * 0.22, h * 0.22, w * 0.38, 14]} />
+                    <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.25} />
+                  </mesh>
+                </group>
+              ) : (
+                <mesh castShadow={!isShellXray} receiveShadow>
+                  <cylinderGeometry args={[w / 2, w / 2, h, 32]} />
+                  <meshStandardMaterial {...sharedMaterialProps} />
+                  {showEdgeHighlight && <Edges scale={1.004} color={edgeColor} threshold={25} />}
+                </mesh>
+              )}
+            </group>
           )}
 
           {part.shape === 'frame' && (() => {
@@ -297,6 +422,7 @@ export function PropPartMesh({
                 <boxGeometry args={[w, h, Math.max(0.004, d * 0.65)]} />
                 <meshStandardMaterial
                   color={isSecretXray ? '#fde68a' : '#f1f5f9'}
+                  map={isSecretXray ? undefined : textures.map}
                   metalness={0.98}
                   roughness={0.04}
                   transparent={isTransparent}

@@ -89,3 +89,18 @@ input[type="range"].kmc-range::-webkit-slider-thumb {
 input[type="range"].kmc-range::-webkit-slider-thumb:hover {
   transform: scale(1.15);
 }
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+}

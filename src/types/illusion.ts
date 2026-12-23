@@ -103,7 +103,7 @@ export interface IllusionProject {
 export type AppMode = 'design' | 'specs' | 'simulate';
 export type LengthUnit = 'cm' | 'mm';
 export type GizmoMode = 'select' | 'translate' | 'scale' | 'rotate';
-export type CameraPreset = 'free' | 'front' | 'back' | 'left' | 'top';
+export type CameraPreset = 'free' | 'front' | 'audience' | 'back' | 'left' | 'top';
 
 export type TemplateKey = 'blank' | 'zigzag' | 'sub_trunk' | 'mirror_box' | 'levitation';
 

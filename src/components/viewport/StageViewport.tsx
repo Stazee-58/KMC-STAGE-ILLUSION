@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { Environment, Grid, Lightformer, OrbitControls } from '@react-three/drei';
+import { ContactShadows, Environment, Grid, Html, Lightformer, Line, OrbitControls } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import {
   AlignBottom,
@@ -9,6 +9,8 @@ import {
   Copy,
   Cursor,
   Eye,
+  Lamp,
+  Path,
   Person,
   Play,
   Ruler,
@@ -22,7 +24,7 @@ import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useActiveProject, useProjectStore } from '../../store/useProjectStore';
 import type { CameraPreset } from '../../types/illusion';
-import { evaluateSceneAtTime } from '../../utils/collision';
+import { computeMinCompartmentClearanceCm, evaluateSceneAtTime } from '../../utils/collision';
 import { calculateProjectSummary, formatLength, formatWeight } from '../../utils/physics';
 import { CompartmentMesh } from './CompartmentMesh';
 import { DimensionGuides } from './DimensionGuides';
@@ -34,7 +36,8 @@ const CAMERA_PRESETS: Record<
   { pos: [number, number, number]; target: [number, number, number]; label: string }
 > = {
   free: { pos: [2.5, 1.85, 3.2], target: [0, 0.9, 0], label: '3D' },
-  front: { pos: [0, 1.15, 3.6], target: [0, 0.95, 0], label: 'Khán giả' },
+  front: { pos: [0, 1.15, 3.6], target: [0, 0.95, 0], label: 'Trước' },
+  audience: { pos: [0, 1.25, 4.9], target: [0, 0.95, 0], label: 'Ghế khán giả' },
   back: { pos: [0, 1.15, -3.6], target: [0, 0.95, 0], label: 'Hậu trường' },
   left: { pos: [-3.5, 1.15, 0], target: [0, 0.95, 0], label: 'Bên' },
   top: { pos: [0, 4.3, 0.02], target: [0, 0.6, 0], label: 'Trên' },
@@ -96,6 +99,74 @@ function AudienceFloorMarker() {
   );
 }
 
+function TheaterBackdrop({ visible }: { visible: boolean }) {
+  if (!visible) return null;
+  return (
+    <group>
+      {/* Rear matte black theater cyclorama backdrop */}
+      <mesh position={[0, 2.2, -3.6]} receiveShadow>
+        <planeGeometry args={[11, 4.4]} />
+        <meshStandardMaterial color="#0b0c10" roughness={0.96} metalness={0.02} />
+      </mesh>
+      {/* Left & Right theatrical velvet wings */}
+      <mesh position={[-4.2, 2.2, -1.8]} rotation={[0, 0.42, 0]}>
+        <planeGeometry args={[2.8, 4.4]} />
+        <meshStandardMaterial color="#2a0d12" roughness={0.94} metalness={0.02} side={THREE.DoubleSide} />
+      </mesh>
+      <mesh position={[4.2, 2.2, -1.8]} rotation={[0, -0.42, 0]}>
+        <planeGeometry args={[2.8, 4.4]} />
+        <meshStandardMaterial color="#2a0d12" roughness={0.94} metalness={0.02} side={THREE.DoubleSide} />
+      </mesh>
+      {/* Subtle amber stage footlight bar */}
+      <mesh position={[0, 0.025, 2.2]}>
+        <boxGeometry args={[3.2, 0.04, 0.05]} />
+        <meshStandardMaterial color="#1f242e" metalness={0.7} roughness={0.3} />
+      </mesh>
+      <mesh position={[0, 0.048, 2.2]}>
+        <boxGeometry args={[2.9, 0.008, 0.015]} />
+        <meshStandardMaterial color="#f59e0b" emissive="#f59e0b" emissiveIntensity={1.6} />
+      </mesh>
+    </group>
+  );
+}
+
+function SightlinesOverlay({ visible, halfWidthM }: { visible: boolean; halfWidthM: number }) {
+  if (!visible) return null;
+  const hw = Math.max(0.45, halfWidthM);
+  const leftSeat: [number, number, number] = [-2.9, 0.03, 4.2];
+  const centerSeat: [number, number, number] = [0, 0.03, 4.5];
+  const rightSeat: [number, number, number] = [2.9, 0.03, 4.2];
+
+  return (
+    <group>
+      {/* Left 35° extreme theater seat sightline rays */}
+      <Line points={[leftSeat, [-hw, 0.03, 0], [-hw - 0.85, 0.03, -2.1]]} color="#f59e0b" lineWidth={1.3} dashed dashSize={0.14} gapSize={0.08} />
+      <Line points={[leftSeat, [hw, 0.03, 0], [hw + 1.5, 0.03, -2.1]]} color="#f59e0b" lineWidth={1.1} dashed dashSize={0.14} gapSize={0.08} />
+      {/* Right 35° extreme theater seat sightline rays */}
+      <Line points={[rightSeat, [hw, 0.03, 0], [hw + 0.85, 0.03, -2.1]]} color="#f59e0b" lineWidth={1.3} dashed dashSize={0.14} gapSize={0.08} />
+      <Line points={[rightSeat, [-hw, 0.03, 0], [-hw - 1.5, 0.03, -2.1]]} color="#f59e0b" lineWidth={1.1} dashed dashSize={0.14} gapSize={0.08} />
+      {/* Center 0° direct axis */}
+      <Line points={[centerSeat, [0, 0.03, 0]]} color="#38bdf8" lineWidth={1.4} dashed dashSize={0.12} gapSize={0.08} />
+
+      <Html position={[-2.9, 0.14, 4.2]} center zIndexRange={[10, 0]}>
+        <div className="pointer-events-none select-none whitespace-nowrap rounded border border-amber-500/50 bg-[#111317]/90 px-2 py-0.5 font-mono text-[10px] text-amber-300">
+          Khán giả Trái (35°)
+        </div>
+      </Html>
+      <Html position={[0, 0.14, 4.5]} center zIndexRange={[10, 0]}>
+        <div className="pointer-events-none select-none whitespace-nowrap rounded border border-sky-500/50 bg-[#111317]/90 px-2 py-0.5 font-mono text-[10px] text-sky-300">
+          Chính diện (0°)
+        </div>
+      </Html>
+      <Html position={[2.9, 0.14, 4.2]} center zIndexRange={[10, 0]}>
+        <div className="pointer-events-none select-none whitespace-nowrap rounded border border-amber-500/50 bg-[#111317]/90 px-2 py-0.5 font-mono text-[10px] text-amber-300">
+          Khán giả Phải (35°)
+        </div>
+      </Html>
+    </group>
+  );
+}
+
 export function StageViewport() {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const project = useActiveProject();
@@ -125,6 +196,10 @@ export function StageViewport() {
   const toggleShowMannequin = useProjectStore((s) => s.toggleShowMannequin);
   const showCompartments = useProjectStore((s) => s.showCompartments);
   const toggleShowCompartments = useProjectStore((s) => s.toggleShowCompartments);
+  const stageTheme = useProjectStore((s) => s.stageTheme);
+  const toggleStageTheme = useProjectStore((s) => s.toggleStageTheme);
+  const showSightlines = useProjectStore((s) => s.showSightlines);
+  const toggleShowSightlines = useProjectStore((s) => s.toggleShowSightlines);
   const collisionProtection = useProjectStore((s) => s.collisionProtection);
   const toggleCollisionProtection = useProjectStore((s) => s.toggleCollisionProtection);
   const collisionNotice = useProjectStore((s) => s.collisionNotice);
@@ -197,6 +272,36 @@ export function StageViewport() {
     sceneEval.compartmentCollisions.length;
   const blockedCount = sceneEval.blockedMotions.length;
 
+  const minPerformerClearanceCm = useMemo(
+    () =>
+      computeMinCompartmentClearanceCm(
+        project.parts,
+        sceneEval.transforms,
+        compartments,
+        sceneEval.compartmentTransforms
+      ),
+    [project.parts, sceneEval.transforms, compartments, sceneEval.compartmentTransforms]
+  );
+
+  // Active cue step(s) at current simulation time
+  const activeCueInfo = useMemo(() => {
+    if (appMode !== 'simulate' || project.motionSteps.length === 0) return null;
+    const sorted = [...project.motionSteps].sort((a, b) => a.startTime - b.startTime);
+    const activeIdx = sorted.findIndex(
+      (s) => currentTime >= s.startTime && currentTime <= s.startTime + s.duration
+    );
+    if (activeIdx >= 0) {
+      const step = sorted[activeIdx];
+      const pct = Math.min(100, Math.max(0, ((currentTime - step.startTime) / Math.max(0.05, step.duration)) * 100));
+      return { index: activeIdx + 1, total: sorted.length, name: step.name, pct, active: true };
+    }
+    const nextIdx = sorted.findIndex((s) => s.startTime > currentTime);
+    if (nextIdx >= 0) {
+      return { index: nextIdx + 1, total: sorted.length, name: `Chuẩn bị: ${sorted[nextIdx].name}`, pct: 0, active: false };
+    }
+    return { index: sorted.length, total: sorted.length, name: 'Hoàn tất chuỗi biểu diễn', pct: 100, active: false };
+  }, [appMode, project.motionSteps, currentTime]);
+
   // Place mannequin neatly beside the prop without overlapping
   const mannequinOffsetX = Math.min(-1.15, summary.bounds.min[0] / 100 - 0.65);
 
@@ -212,11 +317,11 @@ export function StageViewport() {
         }}
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.1 }}
       >
-        <color attach="background" args={['#0f1116']} />
-        <fog attach="fog" args={['#0f1116', 9, 22]} />
+        <color attach="background" args={[stageTheme === 'stage' ? '#07080b' : '#0f1116']} />
+        <fog attach="fog" args={[stageTheme === 'stage' ? '#07080b' : '#0f1116', 9, 22]} />
 
         {/* Procedural offline stage reflections (no external HDR network fetches) */}
-        <Environment resolution={256} frames={1} environmentIntensity={0.75}>
+        <Environment resolution={256} frames={1} environmentIntensity={stageTheme === 'stage' ? 0.55 : 0.78}>
           <Lightformer
             form="rect"
             intensity={2.2}
@@ -251,11 +356,12 @@ export function StageViewport() {
         </Environment>
 
         {/* Stage lighting */}
-        <ambientLight intensity={0.42} />
-        <hemisphereLight args={['#e2e8f0', '#181c24', 0.55]} />
+        <ambientLight intensity={stageTheme === 'stage' ? 0.22 : 0.44} />
+        <hemisphereLight args={['#e2e8f0', '#181c24', stageTheme === 'stage' ? 0.3 : 0.55]} />
         <directionalLight
           position={[4, 6.5, 4.5]}
-          intensity={1.65}
+          intensity={stageTheme === 'stage' ? 2.1 : 1.65}
+          color={stageTheme === 'stage' ? '#fff4d6' : '#ffffff'}
           castShadow
           shadow-mapSize-width={2048}
           shadow-mapSize-height={2048}
@@ -267,29 +373,62 @@ export function StageViewport() {
           shadow-camera-bottom={-1}
           shadow-bias={-0.0004}
         />
-        <pointLight position={[-3, 2.8, 3]} intensity={1.1} color="#fef3c7" decay={2} distance={10} />
-        <pointLight position={[0, 3, -3.5]} intensity={0.9} color="#cbd5e1" decay={2} distance={10} />
+        <pointLight
+          position={[-3, 3.2, 3.2]}
+          intensity={stageTheme === 'stage' ? 2.2 : 1.1}
+          color="#fef3c7"
+          decay={2}
+          distance={12}
+        />
+        <pointLight
+          position={[2.4, 3.2, -3.2]}
+          intensity={stageTheme === 'stage' ? 1.8 : 0.9}
+          color={stageTheme === 'stage' ? '#93c5fd' : '#cbd5e1'}
+          decay={2}
+          distance={12}
+        />
 
         {/* Stage floor */}
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
           <planeGeometry args={[28, 28]} />
-          <meshStandardMaterial color="#141820" roughness={0.88} metalness={0.08} />
+          <meshStandardMaterial
+            color={stageTheme === 'stage' ? '#0b0d12' : '#141820'}
+            roughness={stageTheme === 'stage' ? 0.55 : 0.88}
+            metalness={stageTheme === 'stage' ? 0.22 : 0.08}
+          />
         </mesh>
 
-        <Grid
-          position={[0, 0.002, 0]}
-          args={[16, 16]}
-          cellSize={0.2}
-          cellThickness={0.5}
-          cellColor="#232936"
-          sectionSize={1}
-          sectionThickness={1}
-          sectionColor="#333c4f"
-          fadeDistance={12}
-          fadeStrength={1.2}
-          infiniteGrid
+        <ContactShadows
+          position={[0, 0.003, 0]}
+          opacity={stageTheme === 'stage' ? 0.72 : 0.5}
+          scale={8}
+          blur={1.8}
+          far={2.8}
+          resolution={256}
+          color="#000000"
         />
 
+        {stageTheme === 'workshop' && (
+          <Grid
+            position={[0, 0.002, 0]}
+            args={[16, 16]}
+            cellSize={0.2}
+            cellThickness={0.5}
+            cellColor="#232936"
+            sectionSize={1}
+            sectionThickness={1}
+            sectionColor="#333c4f"
+            fadeDistance={12}
+            fadeStrength={1.2}
+            infiniteGrid
+          />
+        )}
+
+        <TheaterBackdrop visible={stageTheme === 'stage'} />
+        <SightlinesOverlay
+          visible={showSightlines}
+          halfWidthM={Math.max(0.45, summary.bounds.size[0] / 200)}
+        />
         <AudienceFloorMarker />
 
         {/* Illusion prop parts */}
@@ -465,6 +604,32 @@ export function StageViewport() {
           </button>
           <button
             type="button"
+            onClick={toggleShowSightlines}
+            title="Hiện tia góc nhìn khán giả 35° hai cánh rạp"
+            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+              showSightlines
+                ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
+                : 'text-slate-300 hover:bg-[#1f242e] hover:text-white'
+            }`}
+          >
+            <Path size={14} weight={showSightlines ? 'duotone' : 'regular'} />
+            Tầm nhìn
+          </button>
+          <button
+            type="button"
+            onClick={toggleStageTheme}
+            title="Chuyển đổi ánh sáng Xưởng CAD / Đèn Sân khấu"
+            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+              stageTheme === 'stage'
+                ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
+                : 'text-slate-300 hover:bg-[#1f242e] hover:text-white'
+            }`}
+          >
+            <Lamp size={14} weight={stageTheme === 'stage' ? 'duotone' : 'regular'} />
+            Sân khấu
+          </button>
+          <button
+            type="button"
             onClick={toggleCollisionProtection}
             title="Khóa vật cản thực tế — ngăn tuyệt đối vật đi xuyên vật hoặc lún sàn"
             className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
@@ -478,6 +643,37 @@ export function StageViewport() {
           </button>
         </div>
       </div>
+
+      {/* Live Simulation Cue Subtitle Banner */}
+      {appMode === 'simulate' && activeCueInfo && (
+        <div className="pointer-events-none absolute bottom-12 left-1/2 z-20 flex min-w-[280px] max-w-[460px] -translate-x-1/2 flex-col gap-1 rounded-xl border border-[#2a303d] bg-[#171a21]/92 px-3.5 py-2 shadow-xl backdrop-blur-md">
+          <div className="flex items-center justify-between gap-3">
+            <span className="truncate text-xs font-semibold text-white">
+              <span className="mr-1.5 font-mono text-amber-400">
+                [{activeCueInfo.index}/{activeCueInfo.total}]
+              </span>
+              {activeCueInfo.name}
+            </span>
+            {minPerformerClearanceCm !== null && (
+              <span
+                className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                  minPerformerClearanceCm === 0
+                    ? 'bg-red-500/20 text-red-300'
+                    : 'bg-cyan-500/15 text-cyan-300'
+                }`}
+              >
+                Hở người: {formatLength(minPerformerClearanceCm, unit)}
+              </span>
+            )}
+          </div>
+          <div className="h-1 w-full overflow-hidden rounded-full bg-[#111317]">
+            <div
+              className="h-full rounded-full bg-amber-500 transition-[width] duration-75"
+              style={{ width: `${activeCueInfo.pct}%` }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Transient Design-Mode Clamp Toast */}
       {collisionNotice && (

@@ -104,6 +104,8 @@ interface ProjectStore {
   showDimensions: boolean;
   showMannequin: boolean;
   showCompartments: boolean;
+  stageTheme: 'workshop' | 'stage';
+  showSightlines: boolean;
   gizmoMode: GizmoMode;
   cameraPreset: CameraPreset;
   cameraRequestId: number;
@@ -143,6 +145,8 @@ interface ProjectStore {
   toggleShowDimensions: () => void;
   toggleShowMannequin: () => void;
   toggleShowCompartments: () => void;
+  toggleStageTheme: () => void;
+  toggleShowSightlines: () => void;
   setGizmoMode: (mode: GizmoMode) => void;
   requestCameraPreset: (preset: CameraPreset) => void;
   toggleCollisionProtection: () => void;
@@ -193,6 +197,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   showDimensions: true,
   showMannequin: true,
   showCompartments: true,
+  stageTheme: 'workshop',
+  showSightlines: false,
   gizmoMode: 'translate',
   cameraPreset: 'free',
   cameraRequestId: 0,
@@ -413,6 +419,9 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   toggleShowDimensions: () => set((s) => ({ showDimensions: !s.showDimensions })),
   toggleShowMannequin: () => set((s) => ({ showMannequin: !s.showMannequin })),
   toggleShowCompartments: () => set((s) => ({ showCompartments: !s.showCompartments })),
+  toggleStageTheme: () =>
+    set((s) => ({ stageTheme: s.stageTheme === 'workshop' ? 'stage' : 'workshop' })),
+  toggleShowSightlines: () => set((s) => ({ showSightlines: !s.showSightlines })),
   setGizmoMode: (mode) => set({ gizmoMode: mode }),
   requestCameraPreset: (preset) =>
     set((s) => ({ cameraPreset: preset, cameraRequestId: s.cameraRequestId + 1 })),
