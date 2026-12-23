@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { IdeaBuilderModal } from './components/ui/IdeaBuilderModal';
 import { LeftSidebar } from './components/ui/LeftSidebar';
 import { ProjectModal } from './components/ui/ProjectModal';
 import { RightInspector } from './components/ui/RightInspector';
@@ -67,6 +68,7 @@ export function App() {
       )}
 
       <ProjectModal />
+      <IdeaBuilderModal />
     </div>
   );
 }

@@ -94,6 +94,7 @@ interface ProjectStore {
   appMode: AppMode;
   unit: LengthUnit;
   projectModalOpen: boolean;
+  ideaModalOpen: boolean;
   selectedPartId: string | null;
   selectedCompartmentId: string | null;
   selectedStepId: string | null;
@@ -131,6 +132,8 @@ interface ProjectStore {
   setAppMode: (mode: AppMode) => void;
   setUnit: (unit: LengthUnit) => void;
   setProjectModalOpen: (open: boolean) => void;
+  setIdeaModalOpen: (open: boolean) => void;
+  loadGeneratedProject: (project: IllusionProject, autoSimulate?: boolean) => void;
   setSelectedPartId: (id: string | null) => void;
   setSelectedCompartmentId: (id: string | null) => void;
   setSelectedStepId: (id: string | null) => void;
@@ -181,6 +184,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   appMode: 'design',
   unit: 'cm',
   projectModalOpen: false,
+  ideaModalOpen: false,
   selectedPartId: null,
   selectedCompartmentId: null,
   selectedStepId: initial.projects[0]?.motionSteps[0]?.id ?? null,
@@ -367,6 +371,32 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
 
   setUnit: (unit) => set({ unit }),
   setProjectModalOpen: (open) => set({ projectModalOpen: open }),
+  setIdeaModalOpen: (open) => set({ ideaModalOpen: open }),
+  loadGeneratedProject: (project, autoSimulate = false) => {
+    const projects = [project, ...get().projects];
+    saveData(projects, project.id);
+    set({
+      projects,
+      activeProjectId: project.id,
+      ideaModalOpen: false,
+      projectModalOpen: false,
+      selectedPartId: null,
+      selectedCompartmentId: null,
+      selectedStepId: project.motionSteps[0]?.id ?? null,
+      pastStack: [],
+      futureStack: [],
+      collisionProtection: true,
+      collisionNotice: null,
+      showCompartments: true,
+      appMode: autoSimulate ? 'simulate' : 'design',
+      xrayMode: autoSimulate ? true : get().xrayMode,
+      gizmoMode: autoSimulate ? 'select' : 'translate',
+      currentTime: 0,
+      isPlaying: autoSimulate,
+      cameraPreset: 'free',
+      cameraRequestId: get().cameraRequestId + 1,
+    });
+  },
   setSelectedPartId: (id) =>
     set((s) => ({
       selectedPartId: id,

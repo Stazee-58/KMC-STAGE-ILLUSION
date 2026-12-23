@@ -2,14 +2,18 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Environment, Grid, Lightformer, OrbitControls } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import {
+  AlignBottom,
   ArrowsOutCardinal,
   ArrowsOutSimple,
   ArrowClockwise,
+  Copy,
   Cursor,
   Eye,
   Person,
+  Play,
   Ruler,
   ShieldCheck,
+  Trash,
   UserCircleDashed,
   Warning,
   Wrench,
@@ -97,12 +101,22 @@ export function StageViewport() {
   const project = useActiveProject();
 
   const appMode = useProjectStore((s) => s.appMode);
+  const setAppMode = useProjectStore((s) => s.setAppMode);
+  const setCurrentTime = useProjectStore((s) => s.setCurrentTime);
+  const togglePlay = useProjectStore((s) => s.togglePlay);
+  const isPlaying = useProjectStore((s) => s.isPlaying);
   const currentTime = useProjectStore((s) => (s.appMode === 'simulate' ? s.currentTime : 0));
   const unit = useProjectStore((s) => s.unit);
   const selectedPartId = useProjectStore((s) => s.selectedPartId);
   const setSelectedPartId = useProjectStore((s) => s.setSelectedPartId);
+  const updatePart = useProjectStore((s) => s.updatePart);
+  const duplicatePart = useProjectStore((s) => s.duplicatePart);
+  const deletePart = useProjectStore((s) => s.deletePart);
   const selectedCompartmentId = useProjectStore((s) => s.selectedCompartmentId);
   const setSelectedCompartmentId = useProjectStore((s) => s.setSelectedCompartmentId);
+  const updateCompartment = useProjectStore((s) => s.updateCompartment);
+  const duplicateCompartment = useProjectStore((s) => s.duplicateCompartment);
+  const deleteCompartment = useProjectStore((s) => s.deleteCompartment);
   const xrayMode = useProjectStore((s) => s.xrayMode);
   const toggleXrayMode = useProjectStore((s) => s.toggleXrayMode);
   const showDimensions = useProjectStore((s) => s.showDimensions);
@@ -132,6 +146,36 @@ export function StageViewport() {
     () => project.parts.find((p) => p.id === selectedPartId) ?? null,
     [project.parts, selectedPartId]
   );
+  const selectedCompartment = useMemo(
+    () => (project.compartments ?? []).find((c) => c.id === selectedCompartmentId) ?? null,
+    [project.compartments, selectedCompartmentId]
+  );
+
+  const handleQuickPlay = () => {
+    setAppMode('simulate');
+    setCurrentTime(0);
+    if (!isPlaying) togglePlay();
+  };
+
+  const handleQuickSnapFloor = () => {
+    if (selectedPart) {
+      updatePart(selectedPart.id, {
+        position: [
+          selectedPart.position[0],
+          Math.round((selectedPart.dimensions[1] / 2) * 10) / 10,
+          selectedPart.position[2],
+        ],
+      });
+    } else if (selectedCompartment) {
+      updateCompartment(selectedCompartment.id, {
+        position: [
+          selectedCompartment.position[0],
+          Math.round((selectedCompartment.dimensions[1] / 2) * 10) / 10,
+          selectedCompartment.position[2],
+        ],
+      });
+    }
+  };
 
   // Single authoritative scene evaluation & collision check per render/frame
   const compartments = project.compartments ?? [];
@@ -463,9 +507,21 @@ export function StageViewport() {
         </div>
 
         {overlapCount === 0 && blockedCount === 0 && (
-          <div className="flex items-center gap-1.5 rounded-md border border-emerald-500/35 bg-[#171a21]/90 px-2.5 py-1 text-[11px] font-medium text-emerald-300 backdrop-blur-md">
-            <ShieldCheck size={13} weight="fill" />
-            0 xuyên vật
+          <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 rounded-md border border-emerald-500/35 bg-[#171a21]/90 px-2.5 py-1 text-[11px] font-medium text-emerald-300 backdrop-blur-md">
+              <ShieldCheck size={13} weight="fill" />
+              0 xuyên vật
+            </div>
+            {appMode === 'design' && project.motionSteps.length > 0 && (
+              <button
+                type="button"
+                onClick={handleQuickPlay}
+                className="pointer-events-auto flex items-center gap-1 rounded-md border border-amber-500/50 bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 transition hover:bg-amber-400"
+              >
+                <Play size={11} weight="fill" />
+                Phát mô phỏng
+              </button>
+            )}
           </div>
         )}
 
@@ -505,6 +561,51 @@ export function StageViewport() {
           </div>
         )}
       </div>
+
+      {/* Bottom-Center Quick Selection Bar */}
+      {appMode === 'design' && (selectedPart || selectedCompartment) && (
+        <div className="absolute bottom-12 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-xl border border-[#2a303d] bg-[#171a21]/95 px-2.5 py-1.5 shadow-xl backdrop-blur-md">
+          <span className="max-w-[160px] truncate pr-1.5 text-[11px] font-medium text-slate-200">
+            {selectedPart ? selectedPart.name : selectedCompartment?.name}
+          </span>
+          <div className="h-3.5 w-px bg-[#2a303d]" />
+          <button
+            type="button"
+            onClick={handleQuickSnapFloor}
+            title="Đặt sát mặt sàn Y = 0"
+            className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-amber-300 transition hover:bg-amber-500/15"
+          >
+            <AlignBottom size={13} weight="bold" />
+            Sát sàn
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              selectedPart
+                ? duplicatePart(selectedPart.id)
+                : selectedCompartment && duplicateCompartment(selectedCompartment.id)
+            }
+            title="Nhân bản"
+            className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-[#1f242e]"
+          >
+            <Copy size={13} />
+            Nhân bản
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              selectedPart
+                ? deletePart(selectedPart.id)
+                : selectedCompartment && deleteCompartment(selectedCompartment.id)
+            }
+            title="Xóa"
+            className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-red-300 transition hover:bg-red-500/15"
+          >
+            <Trash size={13} />
+            Xóa
+          </button>
+        </div>
+      )}
 
       {/* Bottom-Left subtle audience orientation cue */}
       <div className="pointer-events-none absolute bottom-3 left-3 z-20 flex items-center gap-2 rounded-md border border-[#2a303d]/80 bg-[#171a21]/80 px-2.5 py-1 text-[11px] text-slate-400 backdrop-blur-sm">

@@ -7,6 +7,7 @@ import {
   DownloadSimple,
   FolderSimple,
   PlayCircle,
+  Sparkle,
 } from '@phosphor-icons/react';
 import { useActiveProject, useProjectStore } from '../../store/useProjectStore';
 import type { AppMode } from '../../types/illusion';
@@ -26,6 +27,7 @@ export function TopBar() {
   const unit = useProjectStore((s) => s.unit);
   const setUnit = useProjectStore((s) => s.setUnit);
   const setProjectModalOpen = useProjectStore((s) => s.setProjectModalOpen);
+  const setIdeaModalOpen = useProjectStore((s) => s.setIdeaModalOpen);
   const canUndo = useProjectStore((s) => s.pastStack.length > 0);
   const canRedo = useProjectStore((s) => s.futureStack.length > 0);
   const undo = useProjectStore((s) => s.undo);
@@ -66,6 +68,16 @@ export function TopBar() {
             {projectsCount}
           </span>
           <CaretDown size={12} className="shrink-0 text-slate-400 transition group-hover:text-amber-400" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setIdeaModalOpen(true)}
+          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-500/50 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500 hover:text-slate-950 active:scale-[0.98]"
+          title="Viết ý tưởng để AI tự build đạo cụ 3D chuẩn vật lý"
+        >
+          <Sparkle size={14} weight="duotone" />
+          AI Ý tưởng
         </button>
       </div>
 
