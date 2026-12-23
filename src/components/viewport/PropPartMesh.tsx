@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Edges, TransformControls } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -24,7 +24,7 @@ export function PropPartMesh({
   isSelected,
   isColliding,
 }: PropPartMeshProps) {
-  const outerRef = useRef<THREE.Group>(null);
+  const [groupObj, setGroupObj] = useState<THREE.Group | null>(null);
 
   const appMode = useProjectStore((s) => s.appMode);
   const xrayMode = useProjectStore((s) => s.xrayMode);
@@ -119,6 +119,14 @@ export function PropPartMesh({
     };
   }, [curtainGeo]);
 
+  useEffect(() => {
+    return () => {
+      if (document.body.style.cursor === 'grab' || document.body.style.cursor === 'pointer') {
+        document.body.style.cursor = 'auto';
+      }
+    };
+  }, []);
+
   if (!part.visible) return null;
 
   const handleSelect = (e: ThreeEvent<MouseEvent>) => {
@@ -126,25 +134,77 @@ export function PropPartMesh({
     setSelectedPartId(part.id);
   };
 
+  const handlePointerOver = (e: ThreeEvent<PointerEvent>) => {
+    if (appMode !== 'design' || part.locked) return;
+    e.stopPropagation();
+    document.body.style.cursor = gizmoMode === 'select' ? 'pointer' : 'grab';
+  };
+
+  const handlePointerOut = () => {
+    document.body.style.cursor = 'auto';
+  };
+
   const commitTransform = () => {
-    const obj = outerRef.current;
-    if (!obj) return;
-    const newRotDeg: [number, number, number] = [
-      Math.round(obj.rotation.x * RAD_TO_DEG * 10) / 10,
-      Math.round(obj.rotation.y * RAD_TO_DEG * 10) / 10,
-      Math.round(obj.rotation.z * RAD_TO_DEG * 10) / 10,
-    ];
-    // Since pivotWorld = part.position + UNROTATED pivotOffset,
-    // recover part.position directly by subtracting unrotated pivotOffset.
-    const basePosCm: [number, number, number] = [
-      Math.round((obj.position.x * 100 - pivotOffsetCm[0]) * 10) / 10,
-      Math.round((obj.position.y * 100 - pivotOffsetCm[1]) * 10) / 10,
-      Math.round((obj.position.z * 100 - pivotOffsetCm[2]) * 10) / 10,
-    ];
-    updatePart(part.id, {
-      position: basePosCm,
-      rotation: newRotDeg,
-    });
+    if (!groupObj) return;
+
+    if (gizmoMode === 'scale') {
+      let rawW = Math.max(1, Math.round(part.dimensions[0] * Math.abs(groupObj.scale.x) * 10) / 10);
+      const rawH = Math.max(1, Math.round(part.dimensions[1] * Math.abs(groupObj.scale.y) * 10) / 10);
+      let rawD = Math.max(1, Math.round(part.dimensions[2] * Math.abs(groupObj.scale.z) * 10) / 10);
+
+      // Keep cylinders circular when scaling X or Z
+      if (part.shape === 'cylinder') {
+        if (Math.abs(groupObj.scale.x - 1) >= Math.abs(groupObj.scale.z - 1)) {
+          rawD = rawW;
+        } else {
+          rawW = rawD;
+        }
+      }
+
+      const newPivotOffset = getPivotOffsetCm([rawW, rawH, rawD], part.pivot);
+      const basePosCm: [number, number, number] = [
+        Math.round((groupObj.position.x * 100 - newPivotOffset[0]) * 10) / 10,
+        Math.round((groupObj.position.y * 100 - newPivotOffset[1]) * 10) / 10,
+        Math.round((groupObj.position.z * 100 - newPivotOffset[2]) * 10) / 10,
+      ];
+      groupObj.scale.set(1, 1, 1);
+      updatePart(part.id, {
+        dimensions: [rawW, rawH, rawD],
+        position: basePosCm,
+      });
+    } else {
+      const newRotDeg: [number, number, number] = [
+        Math.round(groupObj.rotation.x * RAD_TO_DEG * 10) / 10,
+        Math.round(groupObj.rotation.y * RAD_TO_DEG * 10) / 10,
+        Math.round(groupObj.rotation.z * RAD_TO_DEG * 10) / 10,
+      ];
+      // Since pivotWorld = part.position + UNROTATED pivotOffset,
+      // recover part.position directly by subtracting unrotated pivotOffset.
+      const basePosCm: [number, number, number] = [
+        Math.round((groupObj.position.x * 100 - pivotOffsetCm[0]) * 10) / 10,
+        Math.round((groupObj.position.y * 100 - pivotOffsetCm[1]) * 10) / 10,
+        Math.round((groupObj.position.z * 100 - pivotOffsetCm[2]) * 10) / 10,
+      ];
+      updatePart(part.id, {
+        position: basePosCm,
+        rotation: newRotDeg,
+      });
+    }
+
+    // Snap the Three.js object immediately to the post-clamp store state
+    const st = useProjectStore.getState();
+    const activeProj = st.projects.find((p) => p.id === st.activeProjectId);
+    const latest = activeProj?.parts.find((p) => p.id === part.id);
+    if (latest) {
+      const frame = computePartWorldFrame(latest, latest);
+      groupObj.position.set(
+        frame.pivotWorldCm.x / 100,
+        frame.pivotWorldCm.y / 100,
+        frame.pivotWorldCm.z / 100
+      );
+      groupObj.rotation.copy(frame.rotationEuler);
+      groupObj.scale.set(1, 1, 1);
+    }
   };
 
   const showEdgeHighlight = isSelected || isSecretXray || isColliding;
@@ -170,10 +230,12 @@ export function PropPartMesh({
   return (
     <>
       <group
-        ref={outerRef}
+        ref={setGroupObj}
         position={pivotWorldPos}
         rotation={[rx, ry, rz]}
         onClick={handleSelect}
+        onPointerOver={handlePointerOver}
+        onPointerOut={handlePointerOut}
       >
         <group position={[-px, -py, -pz]}>
           {part.shape === 'box' && (
@@ -287,9 +349,9 @@ export function PropPartMesh({
         )}
       </group>
 
-      {showGizmo && outerRef.current && (
+      {showGizmo && groupObj && (
         <TransformControls
-          object={outerRef.current}
+          object={groupObj}
           mode={gizmoMode}
           size={0.75}
           onMouseUp={commitTransform}

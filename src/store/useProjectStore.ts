@@ -189,7 +189,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   showDimensions: true,
   showMannequin: true,
   showCompartments: true,
-  gizmoMode: 'select',
+  gizmoMode: 'translate',
   cameraPreset: 'free',
   cameraRequestId: 0,
   collisionProtection: true,
@@ -350,7 +350,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     const prev = get().appMode;
     if (prev === mode) return;
     if (mode !== 'simulate') {
-      set({ appMode: mode, isPlaying: false });
+      set({
+        appMode: mode,
+        isPlaying: false,
+        gizmoMode: mode === 'design' && get().gizmoMode === 'select' ? 'translate' : get().gizmoMode,
+      });
     } else {
       const proj = get().projects.find((p) => p.id === get().activeProjectId);
       set({

@@ -3,6 +3,7 @@ import { Environment, Grid, Lightformer, OrbitControls } from '@react-three/drei
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import {
   ArrowsOutCardinal,
+  ArrowsOutSimple,
   ArrowClockwise,
   Cursor,
   Eye,
@@ -313,7 +314,7 @@ export function StageViewport() {
             <button
               type="button"
               onClick={() => setGizmoMode('select')}
-              title="Chọn bộ phận"
+              title="Chỉ chọn bộ phận (Q)"
               className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
                 gizmoMode === 'select'
                   ? 'bg-amber-500 text-slate-950'
@@ -326,7 +327,7 @@ export function StageViewport() {
             <button
               type="button"
               onClick={() => setGizmoMode('translate')}
-              title="Di chuyển trên 3D"
+              title="Kéo chuột để di chuyển trên 3D (W)"
               className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
                 gizmoMode === 'translate'
                   ? 'bg-amber-500 text-slate-950'
@@ -338,8 +339,21 @@ export function StageViewport() {
             </button>
             <button
               type="button"
+              onClick={() => setGizmoMode('scale')}
+              title="Kéo chuột để tăng/giảm kích cỡ (R)"
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+                gizmoMode === 'scale'
+                  ? 'bg-amber-500 text-slate-950'
+                  : 'text-slate-300 hover:bg-[#1f242e] hover:text-white'
+              }`}
+            >
+              <ArrowsOutSimple size={14} weight="bold" />
+              Kích cỡ
+            </button>
+            <button
+              type="button"
               onClick={() => setGizmoMode('rotate')}
-              title="Xoay quanh bản lề"
+              title="Kéo chuột để xoay quanh bản lề (E)"
               className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
                 gizmoMode === 'rotate'
                   ? 'bg-amber-500 text-slate-950'
@@ -496,6 +510,11 @@ export function StageViewport() {
       <div className="pointer-events-none absolute bottom-3 left-3 z-20 flex items-center gap-2 rounded-md border border-[#2a303d]/80 bg-[#171a21]/80 px-2.5 py-1 text-[11px] text-slate-400 backdrop-blur-sm">
         <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400" />
         Vạch vàng: hướng <span className="font-medium text-slate-200">Khán giả</span>
+        {appMode === 'design' && (
+          <span className="text-slate-500">
+            • Kéo trục: di chuyển (W), kích cỡ (R), xoay (E)
+          </span>
+        )}
       </div>
 
       {/* Bottom-Right Camera Presets */}

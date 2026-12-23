@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Edges, Html, TransformControls } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -187,13 +187,21 @@ export function CompartmentMesh({
   isSelected,
   isColliding,
 }: CompartmentMeshProps) {
-  const groupRef = useRef<THREE.Group>(null);
+  const [groupObj, setGroupObj] = useState<THREE.Group | null>(null);
 
   const appMode = useProjectStore((s) => s.appMode);
   const xrayMode = useProjectStore((s) => s.xrayMode);
   const gizmoMode = useProjectStore((s) => s.gizmoMode);
   const setSelectedCompartmentId = useProjectStore((s) => s.setSelectedCompartmentId);
   const updateCompartment = useProjectStore((s) => s.updateCompartment);
+
+  useEffect(() => {
+    return () => {
+      if (document.body.style.cursor === 'grab' || document.body.style.cursor === 'pointer') {
+        document.body.style.cursor = 'auto';
+      }
+    };
+  }, []);
 
   if (!compartment.visible) return null;
 
@@ -223,21 +231,66 @@ export function CompartmentMesh({
     setSelectedCompartmentId(compartment.id);
   };
 
+  const handlePointerOver = (e: ThreeEvent<PointerEvent>) => {
+    if (appMode !== 'design') return;
+    e.stopPropagation();
+    document.body.style.cursor = gizmoMode === 'select' ? 'pointer' : 'grab';
+  };
+
+  const handlePointerOut = () => {
+    document.body.style.cursor = 'auto';
+  };
+
   const commitTransform = () => {
-    const obj = groupRef.current;
-    if (!obj) return;
-    updateCompartment(compartment.id, {
-      position: [
-        Math.round(obj.position.x * 1000) / 10,
-        Math.round(obj.position.y * 1000) / 10,
-        Math.round(obj.position.z * 1000) / 10,
-      ],
-      rotation: [
-        Math.round(obj.rotation.x * RAD_TO_DEG * 10) / 10,
-        Math.round(obj.rotation.y * RAD_TO_DEG * 10) / 10,
-        Math.round(obj.rotation.z * RAD_TO_DEG * 10) / 10,
-      ],
-    });
+    if (!groupObj) return;
+
+    if (gizmoMode === 'scale') {
+      const nextDims: [number, number, number] = [
+        Math.max(10, Math.round(compartment.dimensions[0] * Math.abs(groupObj.scale.x) * 10) / 10),
+        Math.max(10, Math.round(compartment.dimensions[1] * Math.abs(groupObj.scale.y) * 10) / 10),
+        Math.max(10, Math.round(compartment.dimensions[2] * Math.abs(groupObj.scale.z) * 10) / 10),
+      ];
+      groupObj.scale.set(1, 1, 1);
+      updateCompartment(compartment.id, {
+        dimensions: nextDims,
+        position: [
+          Math.round(groupObj.position.x * 1000) / 10,
+          Math.round(groupObj.position.y * 1000) / 10,
+          Math.round(groupObj.position.z * 1000) / 10,
+        ],
+      });
+    } else {
+      updateCompartment(compartment.id, {
+        position: [
+          Math.round(groupObj.position.x * 1000) / 10,
+          Math.round(groupObj.position.y * 1000) / 10,
+          Math.round(groupObj.position.z * 1000) / 10,
+        ],
+        rotation: [
+          Math.round(groupObj.rotation.x * RAD_TO_DEG * 10) / 10,
+          Math.round(groupObj.rotation.y * RAD_TO_DEG * 10) / 10,
+          Math.round(groupObj.rotation.z * RAD_TO_DEG * 10) / 10,
+        ],
+      });
+    }
+
+    // Snap immediately to post-clamp store state
+    const st = useProjectStore.getState();
+    const activeProj = st.projects.find((p) => p.id === st.activeProjectId);
+    const latest = (activeProj?.compartments ?? []).find((c) => c.id === compartment.id);
+    if (latest) {
+      groupObj.position.set(
+        latest.position[0] / 100,
+        latest.position[1] / 100,
+        latest.position[2] / 100
+      );
+      groupObj.rotation.set(
+        latest.rotation[0] * DEG_TO_RAD,
+        latest.rotation[1] * DEG_TO_RAD,
+        latest.rotation[2] * DEG_TO_RAD
+      );
+      groupObj.scale.set(1, 1, 1);
+    }
   };
 
   const showBadge = isSelected || xrayMode || isColliding;
@@ -246,7 +299,7 @@ export function CompartmentMesh({
   return (
     <>
       <group
-        ref={groupRef}
+        ref={setGroupObj}
         position={[
           evaluatedTransform.position[0] / 100,
           evaluatedTransform.position[1] / 100,
@@ -254,6 +307,8 @@ export function CompartmentMesh({
         ]}
         rotation={[rx, ry, rz]}
         onClick={handleClick}
+        onPointerOver={handlePointerOver}
+        onPointerOut={handlePointerOut}
       >
         {/* Translucent interior volume */}
         <mesh renderOrder={2}>
@@ -300,9 +355,9 @@ export function CompartmentMesh({
         )}
       </group>
 
-      {showGizmo && groupRef.current && (
+      {showGizmo && groupObj && (
         <TransformControls
-          object={groupRef.current}
+          object={groupObj}
           mode={gizmoMode}
           size={0.7}
           onMouseUp={commitTransform}

@@ -13,6 +13,7 @@ export function App() {
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
   const togglePlay = useProjectStore((s) => s.togglePlay);
+  const setGizmoMode = useProjectStore((s) => s.setGizmoMode);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -22,7 +23,8 @@ export function App() {
         (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
       if (inInput) return;
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      const key = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && key === 'z') {
         e.preventDefault();
         if (e.shiftKey) {
           redo();
@@ -32,11 +34,16 @@ export function App() {
       } else if (e.code === 'Space' && appMode === 'simulate') {
         e.preventDefault();
         togglePlay();
+      } else if (appMode === 'design' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (key === 'q') setGizmoMode('select');
+        else if (key === 'w') setGizmoMode('translate');
+        else if (key === 'r') setGizmoMode('scale');
+        else if (key === 'e') setGizmoMode('rotate');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [appMode, undo, redo, togglePlay]);
+  }, [appMode, undo, redo, togglePlay, setGizmoMode]);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#111317] text-[#f1f5f9]">
