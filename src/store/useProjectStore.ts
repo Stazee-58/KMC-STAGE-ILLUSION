@@ -12,8 +12,13 @@ import type {
   TemplateKey,
 } from '../types/illusion';
 import { getProjectDuration } from '../utils/animation';
+import {
+  clampPartPatchAgainstObstacles,
+  findClearSpawnPosition,
+  resolveAllCollisions,
+} from '../utils/collision';
 
-const STORAGE_KEY = 'kmc-stage-illusion-v1';
+const STORAGE_KEY = 'kmc-stage-illusion-v2';
 const MAX_HISTORY = 30;
 
 function makeId(prefix: string): string {
@@ -91,6 +96,8 @@ interface ProjectStore {
   gizmoMode: GizmoMode;
   cameraPreset: CameraPreset;
   cameraRequestId: number;
+  collisionProtection: boolean;
+  collisionNotice: string | null;
 
   // Undo/Redo (parts snapshots for active project)
   pastStack: PropPart[][];
@@ -123,6 +130,9 @@ interface ProjectStore {
   toggleShowMannequin: () => void;
   setGizmoMode: (mode: GizmoMode) => void;
   requestCameraPreset: (preset: CameraPreset) => void;
+  toggleCollisionProtection: () => void;
+  clearCollisionNotice: () => void;
+  autoResolveCollisions: () => void;
 
   // Actions: Parts
   addPart: (preset: QuickPartPreset) => void;
@@ -161,6 +171,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   gizmoMode: 'select',
   cameraPreset: 'free',
   cameraRequestId: 0,
+  collisionProtection: true,
+  collisionNotice: null,
 
   pastStack: [],
   futureStack: [],
@@ -325,22 +337,47 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   setGizmoMode: (mode) => set({ gizmoMode: mode }),
   requestCameraPreset: (preset) =>
     set((s) => ({ cameraPreset: preset, cameraRequestId: s.cameraRequestId + 1 })),
+  toggleCollisionProtection: () =>
+    set((s) => ({
+      collisionProtection: !s.collisionProtection,
+      collisionNotice: null,
+    })),
+  clearCollisionNotice: () => set({ collisionNotice: null }),
+  autoResolveCollisions: () => {
+    const state = get();
+    const proj = state.projects.find((p) => p.id === state.activeProjectId);
+    if (!proj) return;
+    const snapshot = cloneParts(proj.parts);
+    const resolved = resolveAllCollisions(proj.parts);
+    const projects = state.projects.map((p) =>
+      p.id === proj.id ? { ...p, parts: resolved, updatedAt: Date.now() } : p
+    );
+    saveData(projects, state.activeProjectId);
+    set({
+      projects,
+      pastStack: [...state.pastStack.slice(-MAX_HISTORY + 1), snapshot],
+      futureStack: [],
+      collisionNotice: 'Đã tự động tách các chi tiết bị xuyên vật về vị trí an toàn.',
+    });
+  },
 
   addPart: (preset) => {
     const state = get();
     const proj = state.projects.find((p) => p.id === state.activeProjectId);
     if (!proj) return;
-    const offsetCount = proj.parts.length % 5;
-    const newPart: PropPart = {
+    const basePart: PropPart = {
       ...preset.part,
       id: makeId('part'),
       dimensions: [...preset.part.dimensions] as [number, number, number],
-      position: [
-        preset.part.position[0] + offsetCount * 6,
-        preset.part.position[1],
-        preset.part.position[2] + offsetCount * 4,
-      ],
+      position: [...preset.part.position] as [number, number, number],
       rotation: [...preset.part.rotation] as [number, number, number],
+    };
+    const spawnPos = state.collisionProtection
+      ? findClearSpawnPosition(proj.parts, basePart)
+      : basePart.position;
+    const newPart: PropPart = {
+      ...basePart,
+      position: spawnPos,
     };
     const snapshot = cloneParts(proj.parts);
     const projects = state.projects.map((p) =>
@@ -361,19 +398,31 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     const state = get();
     const proj = state.projects.find((p) => p.id === state.activeProjectId);
     if (!proj) return;
+
+    let appliedPatch = patch;
+    let notice: string | null = null;
+    if (state.collisionProtection) {
+      const { safePatch, blockedBy } = clampPartPatchAgainstObstacles(proj.parts, id, patch);
+      appliedPatch = safePatch;
+      if (blockedBy) {
+        notice = `Đã chặn xuyên vật: chạm ${blockedBy}`;
+      }
+    }
+
     const snapshot = recordHistory ? cloneParts(proj.parts) : null;
     const projects = state.projects.map((p) =>
       p.id === proj.id
         ? {
             ...p,
             updatedAt: Date.now(),
-            parts: p.parts.map((part) => (part.id === id ? { ...part, ...patch } : part)),
+            parts: p.parts.map((part) => (part.id === id ? { ...part, ...appliedPatch } : part)),
           }
         : p
     );
     saveData(projects, state.activeProjectId);
     set({
       projects,
+      collisionNotice: notice ?? state.collisionNotice,
       pastStack: snapshot ? [...state.pastStack.slice(-MAX_HISTORY + 1), snapshot] : state.pastStack,
       futureStack: recordHistory ? [] : state.futureStack,
     });
@@ -412,13 +461,19 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     const src = proj.parts.find((p) => p.id === id);
     if (!src) return;
     const snapshot = cloneParts(proj.parts);
-    const copy: PropPart = {
+    const baseCopy: PropPart = {
       ...src,
       id: makeId('part'),
       name: `${src.name} (Sao)`,
       dimensions: [...src.dimensions] as [number, number, number],
-      position: [src.position[0] + 12, src.position[1], src.position[2] + 6],
+      position: [src.position[0] + 16, src.position[1], src.position[2] + 8],
       rotation: [...src.rotation] as [number, number, number],
+    };
+    const copy: PropPart = {
+      ...baseCopy,
+      position: state.collisionProtection
+        ? findClearSpawnPosition(proj.parts, baseCopy)
+        : baseCopy.position,
     };
     const projects = state.projects.map((p) =>
       p.id === proj.id

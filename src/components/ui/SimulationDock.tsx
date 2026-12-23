@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   ArrowCounterClockwise,
   Eye,
@@ -5,10 +6,12 @@ import {
   Play,
   Repeat,
   VideoCamera,
+  Warning,
 } from '@phosphor-icons/react';
 import { useActiveProject, useProjectStore } from '../../store/useProjectStore';
 import type { MotionActionType } from '../../types/illusion';
 import { getProjectDuration } from '../../utils/animation';
+import { evaluateSceneAtTime } from '../../utils/collision';
 
 const STEP_BAR_STYLE: Record<MotionActionType, string> = {
   translate: 'bg-sky-500/35 border-sky-400/70 text-sky-100',
@@ -26,6 +29,7 @@ export function SimulationDock() {
   const loopPlayback = useProjectStore((s) => s.loopPlayback);
   const selectedStepId = useProjectStore((s) => s.selectedStepId);
   const xrayMode = useProjectStore((s) => s.xrayMode);
+  const collisionProtection = useProjectStore((s) => s.collisionProtection);
 
   const togglePlay = useProjectStore((s) => s.togglePlay);
   const stopSimulation = useProjectStore((s) => s.stopSimulation);
@@ -40,6 +44,11 @@ export function SimulationDock() {
   const ticks = Array.from({ length: Math.floor(duration) + 1 }, (_, i) => i);
   const progressPercent = Math.min(100, Math.max(0, (currentTime / duration) * 100));
   const sortedSteps = [...project.motionSteps].sort((a, b) => a.startTime - b.startTime);
+
+  const blockedMotions = useMemo(() => {
+    if (!collisionProtection) return [];
+    return evaluateSceneAtTime(project.parts, project.motionSteps, currentTime, true).blockedMotions;
+  }, [project.parts, project.motionSteps, currentTime, collisionProtection]);
 
   const handleTrackPointer = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -88,6 +97,15 @@ export function SimulationDock() {
             <span className="mx-1 text-slate-600">/</span>
             <span className="text-slate-400">{duration.toFixed(1)}s</span>
           </div>
+
+          {blockedMotions.length > 0 && (
+            <div className="flex max-w-[300px] items-center gap-1.5 rounded-md border border-amber-500/45 bg-amber-500/15 px-2.5 py-1 text-[11px] text-amber-200">
+              <Warning size={13} weight="fill" className="shrink-0 text-amber-400" />
+              <span className="truncate">
+                Bị chặn: {blockedMotions[0].movingPartName} → {blockedMotions[0].obstacleName}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Speed + Quick Audience/X-Ray */}

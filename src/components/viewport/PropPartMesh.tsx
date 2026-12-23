@@ -4,23 +4,29 @@ import type { ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { STAGE_MATERIALS } from '../../data/materials';
 import { useProjectStore } from '../../store/useProjectStore';
-import type { MotionStep, PropPart } from '../../types/illusion';
-import { evaluatePartTransform, getPivotOffsetCm } from '../../utils/animation';
+import type { PropPart } from '../../types/illusion';
+import { type EvaluatedTransform, getPivotOffsetCm } from '../../utils/animation';
+import { computePartWorldFrame } from '../../utils/collision';
 
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 
 interface PropPartMeshProps {
   part: PropPart;
-  motionSteps: MotionStep[];
+  evaluatedTransform: EvaluatedTransform;
   isSelected: boolean;
+  isColliding: boolean;
 }
 
-export function PropPartMesh({ part, motionSteps, isSelected }: PropPartMeshProps) {
+export function PropPartMesh({
+  part,
+  evaluatedTransform,
+  isSelected,
+  isColliding,
+}: PropPartMeshProps) {
   const outerRef = useRef<THREE.Group>(null);
 
   const appMode = useProjectStore((s) => s.appMode);
-  const currentTime = useProjectStore((s) => (s.appMode === 'simulate' ? s.currentTime : 0));
   const xrayMode = useProjectStore((s) => s.xrayMode);
   const gizmoMode = useProjectStore((s) => s.gizmoMode);
   const setSelectedPartId = useProjectStore((s) => s.setSelectedPartId);
@@ -29,14 +35,7 @@ export function PropPartMesh({ part, motionSteps, isSelected }: PropPartMeshProp
   const materialDef = STAGE_MATERIALS[part.materialId];
   const color = part.colorOverride || materialDef.defaultColor;
 
-  const transform =
-    appMode === 'simulate'
-      ? evaluatePartTransform(part, motionSteps, currentTime)
-      : {
-          position: part.position,
-          rotation: part.rotation,
-          opacityMultiplier: 1,
-        };
+  const transform = evaluatedTransform;
 
   const w = Math.max(0.005, part.dimensions[0] / 100);
   const h = Math.max(0.005, part.dimensions[1] / 100);
@@ -51,16 +50,16 @@ export function PropPartMesh({ part, motionSteps, isSelected }: PropPartMeshProp
   const ry = transform.rotation[1] * DEG_TO_RAD;
   const rz = transform.rotation[2] * DEG_TO_RAD;
 
-  // Pivot world position = center + rotated(pivotOffset)
+  // Fixed world-space hinge pivot = center + UNROTATED pivotOffset.
+  // Rotating the outer group swings the mesh center accurately around the hinge!
   const pivotWorldPos = useMemo(() => {
-    const offset = new THREE.Vector3(px, py, pz);
-    offset.applyEuler(new THREE.Euler(rx, ry, rz, 'XYZ'));
+    const frame = computePartWorldFrame(part, transform);
     return [
-      transform.position[0] / 100 + offset.x,
-      transform.position[1] / 100 + offset.y,
-      transform.position[2] / 100 + offset.z,
+      frame.pivotWorldCm.x / 100,
+      frame.pivotWorldCm.y / 100,
+      frame.pivotWorldCm.z / 100,
     ] as [number, number, number];
-  }, [px, py, pz, rx, ry, rz, transform.position]);
+  }, [part, transform.position, transform.rotation]);
 
   // X-Ray & opacity logic
   const isShellXray = xrayMode && part.role === 'shell';
@@ -135,20 +134,21 @@ export function PropPartMesh({ part, motionSteps, isSelected }: PropPartMeshProp
       Math.round(obj.rotation.y * RAD_TO_DEG * 10) / 10,
       Math.round(obj.rotation.z * RAD_TO_DEG * 10) / 10,
     ];
-    const negPivotRotated = new THREE.Vector3(-px, -py, -pz).applyEuler(obj.rotation);
-    const centerPosCm: [number, number, number] = [
-      Math.round((obj.position.x + negPivotRotated.x) * 1000) / 10,
-      Math.round((obj.position.y + negPivotRotated.y) * 1000) / 10,
-      Math.round((obj.position.z + negPivotRotated.z) * 1000) / 10,
+    // Since pivotWorld = part.position + UNROTATED pivotOffset,
+    // recover part.position directly by subtracting unrotated pivotOffset.
+    const basePosCm: [number, number, number] = [
+      Math.round((obj.position.x * 100 - pivotOffsetCm[0]) * 10) / 10,
+      Math.round((obj.position.y * 100 - pivotOffsetCm[1]) * 10) / 10,
+      Math.round((obj.position.z * 100 - pivotOffsetCm[2]) * 10) / 10,
     ];
     updatePart(part.id, {
-      position: centerPosCm,
+      position: basePosCm,
       rotation: newRotDeg,
     });
   };
 
-  const showEdgeHighlight = isSelected || isSecretXray;
-  const edgeColor = isSelected ? '#f59e0b' : '#fbbf24';
+  const showEdgeHighlight = isSelected || isSecretXray || isColliding;
+  const edgeColor = isColliding ? '#ef4444' : isSelected ? '#f59e0b' : '#fbbf24';
 
   const sharedMaterialProps = {
     color: isSecretXray ? '#f59e0b' : color,
@@ -157,8 +157,8 @@ export function PropPartMesh({ part, motionSteps, isSelected }: PropPartMeshProp
     transparent: isTransparent,
     opacity: finalOpacity,
     depthWrite: !isShellXray && finalOpacity > 0.65,
-    emissive: isSecretXray ? '#92400e' : '#000000',
-    emissiveIntensity: isSecretXray ? 0.35 : 0,
+    emissive: isColliding ? '#7f1d1d' : isSecretXray ? '#92400e' : '#000000',
+    emissiveIntensity: isColliding ? 0.35 : isSecretXray ? 0.35 : 0,
   };
 
   const showGizmo =
@@ -243,7 +243,10 @@ export function PropPartMesh({ part, motionSteps, isSelected }: PropPartMeshProp
                   emissive={isSecretXray ? '#d97706' : '#000000'}
                   emissiveIntensity={isSecretXray ? 0.28 : 0}
                 />
-                <Edges scale={1.004} color={isSelected || isSecretXray ? '#f59e0b' : '#94a3b8'} />
+                <Edges
+                  scale={1.004}
+                  color={isColliding ? '#ef4444' : isSelected || isSecretXray ? '#f59e0b' : '#94a3b8'}
+                />
               </mesh>
               {/* Dark opaque backing plate */}
               <mesh position={[0, 0, -d * 0.35]} castShadow={!isShellXray}>

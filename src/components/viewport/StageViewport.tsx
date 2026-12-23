@@ -8,11 +8,15 @@ import {
   Eye,
   Person,
   Ruler,
+  ShieldCheck,
+  Warning,
+  Wrench,
 } from '@phosphor-icons/react';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useActiveProject, useProjectStore } from '../../store/useProjectStore';
 import type { CameraPreset } from '../../types/illusion';
+import { evaluateSceneAtTime } from '../../utils/collision';
 import { calculateProjectSummary, formatLength, formatWeight } from '../../utils/physics';
 import { DimensionGuides } from './DimensionGuides';
 import { HumanReference } from './HumanReference';
@@ -90,6 +94,7 @@ export function StageViewport() {
   const project = useActiveProject();
 
   const appMode = useProjectStore((s) => s.appMode);
+  const currentTime = useProjectStore((s) => (s.appMode === 'simulate' ? s.currentTime : 0));
   const unit = useProjectStore((s) => s.unit);
   const selectedPartId = useProjectStore((s) => s.selectedPartId);
   const setSelectedPartId = useProjectStore((s) => s.setSelectedPartId);
@@ -99,16 +104,42 @@ export function StageViewport() {
   const toggleShowDimensions = useProjectStore((s) => s.toggleShowDimensions);
   const showMannequin = useProjectStore((s) => s.showMannequin);
   const toggleShowMannequin = useProjectStore((s) => s.toggleShowMannequin);
+  const collisionProtection = useProjectStore((s) => s.collisionProtection);
+  const toggleCollisionProtection = useProjectStore((s) => s.toggleCollisionProtection);
+  const collisionNotice = useProjectStore((s) => s.collisionNotice);
+  const clearCollisionNotice = useProjectStore((s) => s.clearCollisionNotice);
+  const autoResolveCollisions = useProjectStore((s) => s.autoResolveCollisions);
   const gizmoMode = useProjectStore((s) => s.gizmoMode);
   const setGizmoMode = useProjectStore((s) => s.setGizmoMode);
   const cameraPreset = useProjectStore((s) => s.cameraPreset);
   const requestCameraPreset = useProjectStore((s) => s.requestCameraPreset);
+
+  useEffect(() => {
+    if (!collisionNotice) return;
+    const timer = window.setTimeout(clearCollisionNotice, 3200);
+    return () => window.clearTimeout(timer);
+  }, [collisionNotice, clearCollisionNotice]);
 
   const summary = useMemo(() => calculateProjectSummary(project.parts), [project.parts]);
   const selectedPart = useMemo(
     () => project.parts.find((p) => p.id === selectedPartId) ?? null,
     [project.parts, selectedPartId]
   );
+
+  // Single authoritative scene evaluation & collision check per render/frame
+  const sceneEval = useMemo(
+    () =>
+      evaluateSceneAtTime(
+        project.parts,
+        appMode === 'simulate' ? project.motionSteps : [],
+        appMode === 'simulate' ? currentTime : 0,
+        collisionProtection
+      ),
+    [project.parts, project.motionSteps, appMode, currentTime, collisionProtection]
+  );
+
+  const overlapCount = sceneEval.collisions.length + sceneEval.floorViolations.length;
+  const blockedCount = sceneEval.blockedMotions.length;
 
   // Place mannequin neatly beside the prop without overlapping
   const mannequinOffsetX = Math.min(-1.15, summary.bounds.min[0] / 100 - 0.65);
@@ -207,8 +238,15 @@ export function StageViewport() {
           <PropPartMesh
             key={part.id}
             part={part}
-            motionSteps={project.motionSteps}
+            evaluatedTransform={
+              sceneEval.transforms[part.id] ?? {
+                position: part.position,
+                rotation: part.rotation,
+                opacityMultiplier: 1,
+              }
+            }
             isSelected={part.id === selectedPartId}
+            isColliding={sceneEval.collidingPartIds.has(part.id)}
           />
         ))}
 
@@ -323,23 +361,89 @@ export function StageViewport() {
             <Person size={14} weight={showMannequin ? 'duotone' : 'regular'} />
             170 cm
           </button>
+          <button
+            type="button"
+            onClick={toggleCollisionProtection}
+            title="Khóa vật cản thực tế — ngăn tuyệt đối vật đi xuyên vật hoặc lún sàn"
+            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+              collisionProtection
+                ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                : 'text-slate-300 hover:bg-[#1f242e] hover:text-white'
+            }`}
+          >
+            <ShieldCheck size={14} weight={collisionProtection ? 'duotone' : 'regular'} />
+            Chống xuyên vật
+          </button>
         </div>
       </div>
 
-      {/* Top-Right Compact Spec Badge */}
-      <div className="pointer-events-none absolute right-3 top-3 flex items-center gap-3 rounded-lg border border-[#2a303d] bg-[#171a21]/90 px-3 py-1.5 font-mono text-[11px] backdrop-blur-md tabular-nums">
-        <div className="text-slate-400">
-          D×C×R{' '}
-          <span className="font-medium text-slate-100">
-            {formatLength(summary.bounds.size[0], unit, false)}×
-            {formatLength(summary.bounds.size[1], unit, false)}×
-            {formatLength(summary.bounds.size[2], unit)}
-          </span>
+      {/* Transient Design-Mode Clamp Toast */}
+      {collisionNotice && (
+        <div className="pointer-events-none absolute left-1/2 top-16 z-20 -translate-x-1/2 rounded-lg border border-amber-500/50 bg-[#171a21]/95 px-3 py-1.5 text-xs font-medium text-amber-200 shadow-xl backdrop-blur-md">
+          {collisionNotice}
         </div>
-        <div className="h-3 w-px bg-[#2a303d]" />
-        <div className="text-slate-400">
-          Nặng <span className="font-semibold text-amber-400">{formatWeight(summary.totalWeightKg)}</span>
+      )}
+
+      {/* Top-Right Compact Spec & Collision Status Badges */}
+      <div className="pointer-events-none absolute right-3 top-3 flex flex-col items-end gap-1.5">
+        <div className="flex items-center gap-3 rounded-lg border border-[#2a303d] bg-[#171a21]/90 px-3 py-1.5 font-mono text-[11px] backdrop-blur-md tabular-nums">
+          <div className="text-slate-400">
+            D×C×R{' '}
+            <span className="font-medium text-slate-100">
+              {formatLength(summary.bounds.size[0], unit, false)}×
+              {formatLength(summary.bounds.size[1], unit, false)}×
+              {formatLength(summary.bounds.size[2], unit)}
+            </span>
+          </div>
+          <div className="h-3 w-px bg-[#2a303d]" />
+          <div className="text-slate-400">
+            Nặng{' '}
+            <span className="font-semibold text-amber-400">
+              {formatWeight(summary.totalWeightKg)}
+            </span>
+          </div>
         </div>
+
+        {overlapCount === 0 && blockedCount === 0 && (
+          <div className="flex items-center gap-1.5 rounded-md border border-emerald-500/35 bg-[#171a21]/90 px-2.5 py-1 text-[11px] font-medium text-emerald-300 backdrop-blur-md">
+            <ShieldCheck size={13} weight="fill" />
+            0 xuyên vật
+          </div>
+        )}
+
+        {blockedCount > 0 && (
+          <div className="flex max-w-[300px] items-start gap-1.5 rounded-md border border-amber-500/50 bg-[#171a21]/95 px-2.5 py-1 text-[11px] text-amber-200 backdrop-blur-md">
+            <Warning size={13} weight="fill" className="mt-0.5 shrink-0 text-amber-400" />
+            <span className="truncate">
+              Chạm vật cản ({blockedCount}): {sceneEval.blockedMotions[0].movingPartName} →{' '}
+              {sceneEval.blockedMotions[0].obstacleName}
+            </span>
+          </div>
+        )}
+
+        {overlapCount > 0 && (
+          <div className="pointer-events-auto flex items-center gap-2 rounded-md border border-red-500/50 bg-[#171a21]/95 px-2.5 py-1 text-[11px] text-red-300 backdrop-blur-md">
+            <Warning size={13} weight="fill" className="shrink-0 text-red-400" />
+            <span>
+              Xuyên vật ({overlapCount})
+              {sceneEval.collisions[0]
+                ? `: ${sceneEval.collisions[0].partAName} / ${sceneEval.collisions[0].partBName}`
+                : sceneEval.floorViolations[0]
+                ? `: ${sceneEval.floorViolations[0].partName} lún sàn`
+                : ''}
+            </span>
+            {appMode === 'design' && (
+              <button
+                type="button"
+                onClick={autoResolveCollisions}
+                className="flex shrink-0 items-center gap-1 rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-red-200 transition hover:bg-red-500/35"
+              >
+                <Wrench size={11} weight="bold" />
+                Tách ngay
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Bottom-Left subtle audience orientation cue */}
