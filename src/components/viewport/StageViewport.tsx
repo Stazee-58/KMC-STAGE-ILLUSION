@@ -1,0 +1,370 @@
+import { useEffect, useMemo, useRef } from 'react';
+import { Environment, Grid, Lightformer, OrbitControls } from '@react-three/drei';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import {
+  ArrowsOutCardinal,
+  ArrowClockwise,
+  Cursor,
+  Eye,
+  Person,
+  Ruler,
+} from '@phosphor-icons/react';
+import * as THREE from 'three';
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
+import { useActiveProject, useProjectStore } from '../../store/useProjectStore';
+import type { CameraPreset } from '../../types/illusion';
+import { calculateProjectSummary, formatLength, formatWeight } from '../../utils/physics';
+import { DimensionGuides } from './DimensionGuides';
+import { HumanReference } from './HumanReference';
+import { PropPartMesh } from './PropPartMesh';
+
+const CAMERA_PRESETS: Record<
+  CameraPreset,
+  { pos: [number, number, number]; target: [number, number, number]; label: string }
+> = {
+  free: { pos: [2.5, 1.85, 3.2], target: [0, 0.9, 0], label: '3D' },
+  front: { pos: [0, 1.15, 3.6], target: [0, 0.95, 0], label: 'Khán giả' },
+  back: { pos: [0, 1.15, -3.6], target: [0, 0.95, 0], label: 'Hậu trường' },
+  left: { pos: [-3.5, 1.15, 0], target: [0, 0.95, 0], label: 'Bên' },
+  top: { pos: [0, 4.3, 0.02], target: [0, 0.6, 0], label: 'Trên' },
+};
+
+function CameraRig({ controlsRef }: { controlsRef: React.RefObject<OrbitControlsImpl | null> }) {
+  const { camera } = useThree();
+  const cameraPreset = useProjectStore((s) => s.cameraPreset);
+  const cameraRequestId = useProjectStore((s) => s.cameraRequestId);
+
+  const desiredPos = useRef(new THREE.Vector3(...CAMERA_PRESETS.free.pos));
+  const desiredTarget = useRef(new THREE.Vector3(...CAMERA_PRESETS.free.target));
+  const animatingRef = useRef(false);
+
+  useEffect(() => {
+    if (cameraRequestId === 0) return;
+    const preset = CAMERA_PRESETS[cameraPreset];
+    desiredPos.current.set(...preset.pos);
+    desiredTarget.current.set(...preset.target);
+    animatingRef.current = true;
+  }, [cameraPreset, cameraRequestId]);
+
+  useFrame((_, delta) => {
+    if (!animatingRef.current) return;
+    const alpha = Math.min(1, delta * 7);
+    camera.position.lerp(desiredPos.current, alpha);
+    if (controlsRef.current) {
+      controlsRef.current.target.lerp(desiredTarget.current, alpha);
+      controlsRef.current.update();
+    }
+    if (camera.position.distanceTo(desiredPos.current) < 0.02) {
+      animatingRef.current = false;
+    }
+  });
+
+  return null;
+}
+
+function SimulationTicker() {
+  const advanceSimulation = useProjectStore((s) => s.advanceSimulation);
+  useFrame((_, delta) => {
+    advanceSimulation(Math.min(delta, 0.1));
+  });
+  return null;
+}
+
+function AudienceFloorMarker() {
+  return (
+    <group position={[0, 0.004, 1.65]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[1.4, 0.02]} />
+        <meshBasicMaterial color="#f59e0b" transparent opacity={0.45} />
+      </mesh>
+      <mesh position={[0, 0, 0.08]} rotation={[-Math.PI / 2, 0, Math.PI]}>
+        <coneGeometry args={[0.06, 0.1, 3]} />
+        <meshBasicMaterial color="#f59e0b" transparent opacity={0.55} />
+      </mesh>
+    </group>
+  );
+}
+
+export function StageViewport() {
+  const controlsRef = useRef<OrbitControlsImpl | null>(null);
+  const project = useActiveProject();
+
+  const appMode = useProjectStore((s) => s.appMode);
+  const unit = useProjectStore((s) => s.unit);
+  const selectedPartId = useProjectStore((s) => s.selectedPartId);
+  const setSelectedPartId = useProjectStore((s) => s.setSelectedPartId);
+  const xrayMode = useProjectStore((s) => s.xrayMode);
+  const toggleXrayMode = useProjectStore((s) => s.toggleXrayMode);
+  const showDimensions = useProjectStore((s) => s.showDimensions);
+  const toggleShowDimensions = useProjectStore((s) => s.toggleShowDimensions);
+  const showMannequin = useProjectStore((s) => s.showMannequin);
+  const toggleShowMannequin = useProjectStore((s) => s.toggleShowMannequin);
+  const gizmoMode = useProjectStore((s) => s.gizmoMode);
+  const setGizmoMode = useProjectStore((s) => s.setGizmoMode);
+  const cameraPreset = useProjectStore((s) => s.cameraPreset);
+  const requestCameraPreset = useProjectStore((s) => s.requestCameraPreset);
+
+  const summary = useMemo(() => calculateProjectSummary(project.parts), [project.parts]);
+  const selectedPart = useMemo(
+    () => project.parts.find((p) => p.id === selectedPartId) ?? null,
+    [project.parts, selectedPartId]
+  );
+
+  // Place mannequin neatly beside the prop without overlapping
+  const mannequinOffsetX = Math.min(-1.15, summary.bounds.min[0] / 100 - 0.65);
+
+  return (
+    <div className="relative h-full w-full overflow-hidden bg-[#0f1116]">
+      <Canvas
+        shadows
+        dpr={[1, 2]}
+        camera={{ position: [2.5, 1.85, 3.2], fov: 42, near: 0.05, far: 40 }}
+        onPointerMissed={() => setSelectedPartId(null)}
+        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.1 }}
+      >
+        <color attach="background" args={['#0f1116']} />
+        <fog attach="fog" args={['#0f1116', 9, 22]} />
+
+        {/* Procedural offline stage reflections (no external HDR network fetches) */}
+        <Environment resolution={256} frames={1} environmentIntensity={0.75}>
+          <Lightformer
+            form="rect"
+            intensity={2.2}
+            position={[0, 6, 0]}
+            rotation={[Math.PI / 2, 0, 0]}
+            scale={[10, 6, 1]}
+            color="#f8fafc"
+          />
+          <Lightformer
+            form="rect"
+            intensity={1.6}
+            position={[5, 3, 4]}
+            rotation={[0, -Math.PI / 3, 0]}
+            scale={[6, 4, 1]}
+            color="#fde68a"
+          />
+          <Lightformer
+            form="rect"
+            intensity={1.2}
+            position={[-5, 2.5, 2]}
+            rotation={[0, Math.PI / 2.5, 0]}
+            scale={[6, 4, 1]}
+            color="#bae6fd"
+          />
+          <Lightformer
+            form="rect"
+            intensity={0.9}
+            position={[0, 2, -5]}
+            scale={[8, 3, 1]}
+            color="#cbd5e1"
+          />
+        </Environment>
+
+        {/* Stage lighting */}
+        <ambientLight intensity={0.42} />
+        <hemisphereLight args={['#e2e8f0', '#181c24', 0.55]} />
+        <directionalLight
+          position={[4, 6.5, 4.5]}
+          intensity={1.65}
+          castShadow
+          shadow-mapSize-width={2048}
+          shadow-mapSize-height={2048}
+          shadow-camera-near={1}
+          shadow-camera-far={20}
+          shadow-camera-left={-3}
+          shadow-camera-right={3}
+          shadow-camera-top={3}
+          shadow-camera-bottom={-1}
+          shadow-bias={-0.0004}
+        />
+        <pointLight position={[-3, 2.8, 3]} intensity={1.1} color="#fef3c7" decay={2} distance={10} />
+        <pointLight position={[0, 3, -3.5]} intensity={0.9} color="#cbd5e1" decay={2} distance={10} />
+
+        {/* Stage floor */}
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
+          <planeGeometry args={[28, 28]} />
+          <meshStandardMaterial color="#141820" roughness={0.88} metalness={0.08} />
+        </mesh>
+
+        <Grid
+          position={[0, 0.002, 0]}
+          args={[16, 16]}
+          cellSize={0.2}
+          cellThickness={0.5}
+          cellColor="#232936"
+          sectionSize={1}
+          sectionThickness={1}
+          sectionColor="#333c4f"
+          fadeDistance={12}
+          fadeStrength={1.2}
+          infiniteGrid
+        />
+
+        <AudienceFloorMarker />
+
+        {/* Illusion prop parts */}
+        {project.parts.map((part) => (
+          <PropPartMesh
+            key={part.id}
+            part={part}
+            motionSteps={project.motionSteps}
+            isSelected={part.id === selectedPartId}
+          />
+        ))}
+
+        {/* Scale Mannequin */}
+        <HumanReference visible={showMannequin} offsetX={mannequinOffsetX} />
+
+        {/* Dimension guides */}
+        <DimensionGuides
+          visible={showDimensions}
+          parts={project.parts}
+          selectedPart={selectedPart}
+          unit={unit}
+        />
+
+        <OrbitControls
+          ref={controlsRef}
+          makeDefault
+          enableDamping
+          dampingFactor={0.08}
+          target={[0, 0.9, 0]}
+          maxPolarAngle={Math.PI / 2 - 0.02}
+          minDistance={0.6}
+          maxDistance={12}
+        />
+        <CameraRig controlsRef={controlsRef} />
+        <SimulationTicker />
+      </Canvas>
+
+      {/* Top-Left Floating Viewport Controls */}
+      <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap items-center gap-2">
+        {appMode === 'design' && (
+          <div className="pointer-events-auto flex items-center gap-0.5 rounded-lg border border-[#2a303d] bg-[#171a21]/92 p-1 backdrop-blur-md">
+            <button
+              type="button"
+              onClick={() => setGizmoMode('select')}
+              title="Chọn bộ phận"
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+                gizmoMode === 'select'
+                  ? 'bg-amber-500 text-slate-950'
+                  : 'text-slate-300 hover:bg-[#1f242e] hover:text-white'
+              }`}
+            >
+              <Cursor size={14} weight="bold" />
+              Chọn
+            </button>
+            <button
+              type="button"
+              onClick={() => setGizmoMode('translate')}
+              title="Di chuyển trên 3D"
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+                gizmoMode === 'translate'
+                  ? 'bg-amber-500 text-slate-950'
+                  : 'text-slate-300 hover:bg-[#1f242e] hover:text-white'
+              }`}
+            >
+              <ArrowsOutCardinal size={14} weight="bold" />
+              Di chuyển
+            </button>
+            <button
+              type="button"
+              onClick={() => setGizmoMode('rotate')}
+              title="Xoay quanh bản lề"
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+                gizmoMode === 'rotate'
+                  ? 'bg-amber-500 text-slate-950'
+                  : 'text-slate-300 hover:bg-[#1f242e] hover:text-white'
+              }`}
+            >
+              <ArrowClockwise size={14} weight="bold" />
+              Xoay
+            </button>
+          </div>
+        )}
+
+        <div className="pointer-events-auto flex items-center gap-1 rounded-lg border border-[#2a303d] bg-[#171a21]/92 p-1 backdrop-blur-md">
+          <button
+            type="button"
+            onClick={toggleXrayMode}
+            title="Làm mờ vỏ để soi cơ chế bí mật bên trong"
+            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+              xrayMode
+                ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
+                : 'text-slate-300 hover:bg-[#1f242e] hover:text-white'
+            }`}
+          >
+            <Eye size={14} weight={xrayMode ? 'duotone' : 'regular'} />
+            X-Ray
+          </button>
+          <button
+            type="button"
+            onClick={toggleShowDimensions}
+            title="Hiện đường đo kích thước"
+            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+              showDimensions
+                ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
+                : 'text-slate-300 hover:bg-[#1f242e] hover:text-white'
+            }`}
+          >
+            <Ruler size={14} weight={showDimensions ? 'duotone' : 'regular'} />
+            Kích thước
+          </button>
+          <button
+            type="button"
+            onClick={toggleShowMannequin}
+            title="Hiện người mẫu chuẩn 170 cm"
+            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+              showMannequin
+                ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
+                : 'text-slate-300 hover:bg-[#1f242e] hover:text-white'
+            }`}
+          >
+            <Person size={14} weight={showMannequin ? 'duotone' : 'regular'} />
+            170 cm
+          </button>
+        </div>
+      </div>
+
+      {/* Top-Right Compact Spec Badge */}
+      <div className="pointer-events-none absolute right-3 top-3 flex items-center gap-3 rounded-lg border border-[#2a303d] bg-[#171a21]/90 px-3 py-1.5 font-mono text-[11px] backdrop-blur-md tabular-nums">
+        <div className="text-slate-400">
+          D×C×R{' '}
+          <span className="font-medium text-slate-100">
+            {formatLength(summary.bounds.size[0], unit, false)}×
+            {formatLength(summary.bounds.size[1], unit, false)}×
+            {formatLength(summary.bounds.size[2], unit)}
+          </span>
+        </div>
+        <div className="h-3 w-px bg-[#2a303d]" />
+        <div className="text-slate-400">
+          Nặng <span className="font-semibold text-amber-400">{formatWeight(summary.totalWeightKg)}</span>
+        </div>
+      </div>
+
+      {/* Bottom-Left subtle audience orientation cue */}
+      <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 rounded-md border border-[#2a303d]/80 bg-[#171a21]/80 px-2.5 py-1 text-[11px] text-slate-400 backdrop-blur-sm">
+        <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400" />
+        Vạch vàng: hướng <span className="font-medium text-slate-200">Khán giả</span>
+      </div>
+
+      {/* Bottom-Right Camera Presets */}
+      <div className="absolute bottom-3 right-3 flex items-center gap-0.5 rounded-lg border border-[#2a303d] bg-[#171a21]/92 p-1 backdrop-blur-md">
+        {(Object.keys(CAMERA_PRESETS) as CameraPreset[]).map((key) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => requestCameraPreset(key)}
+            className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              cameraPreset === key
+                ? 'bg-[#2a303d] text-amber-300'
+                : 'text-slate-400 hover:bg-[#1f242e] hover:text-slate-200'
+            }`}
+          >
+            {CAMERA_PRESETS[key].label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

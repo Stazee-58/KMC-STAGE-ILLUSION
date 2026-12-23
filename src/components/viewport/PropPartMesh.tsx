@@ -1,0 +1,297 @@
+import { useEffect, useMemo, useRef } from 'react';
+import { Edges, TransformControls } from '@react-three/drei';
+import type { ThreeEvent } from '@react-three/fiber';
+import * as THREE from 'three';
+import { STAGE_MATERIALS } from '../../data/materials';
+import { useProjectStore } from '../../store/useProjectStore';
+import type { MotionStep, PropPart } from '../../types/illusion';
+import { evaluatePartTransform, getPivotOffsetCm } from '../../utils/animation';
+
+const DEG_TO_RAD = Math.PI / 180;
+const RAD_TO_DEG = 180 / Math.PI;
+
+interface PropPartMeshProps {
+  part: PropPart;
+  motionSteps: MotionStep[];
+  isSelected: boolean;
+}
+
+export function PropPartMesh({ part, motionSteps, isSelected }: PropPartMeshProps) {
+  const outerRef = useRef<THREE.Group>(null);
+
+  const appMode = useProjectStore((s) => s.appMode);
+  const currentTime = useProjectStore((s) => (s.appMode === 'simulate' ? s.currentTime : 0));
+  const xrayMode = useProjectStore((s) => s.xrayMode);
+  const gizmoMode = useProjectStore((s) => s.gizmoMode);
+  const setSelectedPartId = useProjectStore((s) => s.setSelectedPartId);
+  const updatePart = useProjectStore((s) => s.updatePart);
+
+  const materialDef = STAGE_MATERIALS[part.materialId];
+  const color = part.colorOverride || materialDef.defaultColor;
+
+  const transform =
+    appMode === 'simulate'
+      ? evaluatePartTransform(part, motionSteps, currentTime)
+      : {
+          position: part.position,
+          rotation: part.rotation,
+          opacityMultiplier: 1,
+        };
+
+  const w = Math.max(0.005, part.dimensions[0] / 100);
+  const h = Math.max(0.005, part.dimensions[1] / 100);
+  const d = Math.max(0.005, part.dimensions[2] / 100);
+
+  const pivotOffsetCm = getPivotOffsetCm(part.dimensions, part.pivot);
+  const px = pivotOffsetCm[0] / 100;
+  const py = pivotOffsetCm[1] / 100;
+  const pz = pivotOffsetCm[2] / 100;
+
+  const rx = transform.rotation[0] * DEG_TO_RAD;
+  const ry = transform.rotation[1] * DEG_TO_RAD;
+  const rz = transform.rotation[2] * DEG_TO_RAD;
+
+  // Pivot world position = center + rotated(pivotOffset)
+  const pivotWorldPos = useMemo(() => {
+    const offset = new THREE.Vector3(px, py, pz);
+    offset.applyEuler(new THREE.Euler(rx, ry, rz, 'XYZ'));
+    return [
+      transform.position[0] / 100 + offset.x,
+      transform.position[1] / 100 + offset.y,
+      transform.position[2] / 100 + offset.z,
+    ] as [number, number, number];
+  }, [px, py, pz, rx, ry, rz, transform.position]);
+
+  // X-Ray & opacity logic
+  const isShellXray = xrayMode && part.role === 'shell';
+  const isSecretXray = xrayMode && part.role === 'secret';
+
+  const finalOpacity = Math.max(
+    0.04,
+    (isShellXray ? 0.2 : materialDef.opacity) * transform.opacityMultiplier
+  );
+  const isTransparent =
+    isShellXray || materialDef.transparent || transform.opacityMultiplier < 0.99;
+
+  // Custom wedge geometry
+  const wedgeGeo = useMemo(() => {
+    if (part.shape !== 'wedge') return null;
+    const shape = new THREE.Shape();
+    shape.moveTo(-w / 2, -h / 2);
+    shape.lineTo(w / 2, -h / 2);
+    shape.lineTo(-w / 2, h / 2);
+    shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: d,
+      bevelEnabled: false,
+    });
+    geo.translate(0, 0, -d / 2);
+    geo.computeVertexNormals();
+    return geo;
+  }, [part.shape, w, h, d]);
+
+  // Custom pleated curtain geometry
+  const curtainGeo = useMemo(() => {
+    if (part.shape !== 'curtain') return null;
+    const segX = 28;
+    const geo = new THREE.PlaneGeometry(w, h, segX, 1);
+    const pos = geo.attributes.position;
+    const amp = Math.min(d * 0.45, 0.032);
+    const freq = Math.max(4, Math.round(w * 7));
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const u = (x + w / 2) / w;
+      const z = Math.sin(u * Math.PI * 2 * freq) * amp;
+      pos.setZ(i, z);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  }, [part.shape, w, h, d]);
+
+  useEffect(() => {
+    return () => {
+      wedgeGeo?.dispose();
+    };
+  }, [wedgeGeo]);
+
+  useEffect(() => {
+    return () => {
+      curtainGeo?.dispose();
+    };
+  }, [curtainGeo]);
+
+  if (!part.visible) return null;
+
+  const handleSelect = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    setSelectedPartId(part.id);
+  };
+
+  const commitTransform = () => {
+    const obj = outerRef.current;
+    if (!obj) return;
+    const newRotDeg: [number, number, number] = [
+      Math.round(obj.rotation.x * RAD_TO_DEG * 10) / 10,
+      Math.round(obj.rotation.y * RAD_TO_DEG * 10) / 10,
+      Math.round(obj.rotation.z * RAD_TO_DEG * 10) / 10,
+    ];
+    const negPivotRotated = new THREE.Vector3(-px, -py, -pz).applyEuler(obj.rotation);
+    const centerPosCm: [number, number, number] = [
+      Math.round((obj.position.x + negPivotRotated.x) * 1000) / 10,
+      Math.round((obj.position.y + negPivotRotated.y) * 1000) / 10,
+      Math.round((obj.position.z + negPivotRotated.z) * 1000) / 10,
+    ];
+    updatePart(part.id, {
+      position: centerPosCm,
+      rotation: newRotDeg,
+    });
+  };
+
+  const showEdgeHighlight = isSelected || isSecretXray;
+  const edgeColor = isSelected ? '#f59e0b' : '#fbbf24';
+
+  const sharedMaterialProps = {
+    color: isSecretXray ? '#f59e0b' : color,
+    roughness: materialDef.roughness,
+    metalness: materialDef.metalness,
+    transparent: isTransparent,
+    opacity: finalOpacity,
+    depthWrite: !isShellXray && finalOpacity > 0.65,
+    emissive: isSecretXray ? '#92400e' : '#000000',
+    emissiveIntensity: isSecretXray ? 0.35 : 0,
+  };
+
+  const showGizmo =
+    isSelected &&
+    appMode === 'design' &&
+    gizmoMode !== 'select' &&
+    !part.locked;
+
+  return (
+    <>
+      <group
+        ref={outerRef}
+        position={pivotWorldPos}
+        rotation={[rx, ry, rz]}
+        onClick={handleSelect}
+      >
+        <group position={[-px, -py, -pz]}>
+          {part.shape === 'box' && (
+            <mesh castShadow={!isShellXray} receiveShadow>
+              <boxGeometry args={[w, h, d]} />
+              <meshStandardMaterial {...sharedMaterialProps} />
+              {showEdgeHighlight && <Edges scale={1.004} color={edgeColor} threshold={15} />}
+            </mesh>
+          )}
+
+          {part.shape === 'cylinder' && (
+            <mesh castShadow={!isShellXray} receiveShadow>
+              <cylinderGeometry args={[w / 2, w / 2, h, 32]} />
+              <meshStandardMaterial {...sharedMaterialProps} />
+              {showEdgeHighlight && <Edges scale={1.004} color={edgeColor} threshold={25} />}
+            </mesh>
+          )}
+
+          {part.shape === 'frame' && (() => {
+            const t = Math.min(
+              Math.max(0.01, (part.frameThickness ?? 5) / 100),
+              Math.min(w, h) * 0.45
+            );
+            const innerH = Math.max(0.005, h - 2 * t);
+            return (
+              <group>
+                {/* Top bar */}
+                <mesh position={[0, h / 2 - t / 2, 0]} castShadow={!isShellXray} receiveShadow>
+                  <boxGeometry args={[w, t, d]} />
+                  <meshStandardMaterial {...sharedMaterialProps} />
+                  {showEdgeHighlight && <Edges scale={1.003} color={edgeColor} />}
+                </mesh>
+                {/* Bottom bar */}
+                <mesh position={[0, -h / 2 + t / 2, 0]} castShadow={!isShellXray} receiveShadow>
+                  <boxGeometry args={[w, t, d]} />
+                  <meshStandardMaterial {...sharedMaterialProps} />
+                  {showEdgeHighlight && <Edges scale={1.003} color={edgeColor} />}
+                </mesh>
+                {/* Left bar */}
+                <mesh position={[-w / 2 + t / 2, 0, 0]} castShadow={!isShellXray} receiveShadow>
+                  <boxGeometry args={[t, innerH, d]} />
+                  <meshStandardMaterial {...sharedMaterialProps} />
+                  {showEdgeHighlight && <Edges scale={1.003} color={edgeColor} />}
+                </mesh>
+                {/* Right bar */}
+                <mesh position={[w / 2 - t / 2, 0, 0]} castShadow={!isShellXray} receiveShadow>
+                  <boxGeometry args={[t, innerH, d]} />
+                  <meshStandardMaterial {...sharedMaterialProps} />
+                  {showEdgeHighlight && <Edges scale={1.003} color={edgeColor} />}
+                </mesh>
+              </group>
+            );
+          })()}
+
+          {part.shape === 'mirror_panel' && (
+            <group>
+              {/* Reflective front mirror sheet */}
+              <mesh position={[0, 0, d * 0.15]} castShadow={!isShellXray} receiveShadow>
+                <boxGeometry args={[w, h, Math.max(0.004, d * 0.65)]} />
+                <meshStandardMaterial
+                  color={isSecretXray ? '#fde68a' : '#f1f5f9'}
+                  metalness={0.98}
+                  roughness={0.04}
+                  transparent={isTransparent}
+                  opacity={finalOpacity}
+                  depthWrite={!isShellXray && finalOpacity > 0.65}
+                  emissive={isSecretXray ? '#d97706' : '#000000'}
+                  emissiveIntensity={isSecretXray ? 0.28 : 0}
+                />
+                <Edges scale={1.004} color={isSelected || isSecretXray ? '#f59e0b' : '#94a3b8'} />
+              </mesh>
+              {/* Dark opaque backing plate */}
+              <mesh position={[0, 0, -d * 0.35]} castShadow={!isShellXray}>
+                <boxGeometry args={[w, h, Math.max(0.003, d * 0.35)]} />
+                <meshStandardMaterial
+                  color="#111317"
+                  roughness={0.9}
+                  metalness={0.1}
+                  transparent={isTransparent}
+                  opacity={finalOpacity}
+                  depthWrite={!isShellXray && finalOpacity > 0.65}
+                />
+              </mesh>
+            </group>
+          )}
+
+          {part.shape === 'wedge' && wedgeGeo && (
+            <mesh geometry={wedgeGeo} castShadow={!isShellXray} receiveShadow>
+              <meshStandardMaterial {...sharedMaterialProps} />
+              {showEdgeHighlight && <Edges scale={1.004} color={edgeColor} threshold={15} />}
+            </mesh>
+          )}
+
+          {part.shape === 'curtain' && curtainGeo && (
+            <mesh geometry={curtainGeo} castShadow={!isShellXray} receiveShadow>
+              <meshStandardMaterial {...sharedMaterialProps} side={THREE.DoubleSide} />
+              {showEdgeHighlight && <Edges scale={1.004} color={edgeColor} threshold={25} />}
+            </mesh>
+          )}
+        </group>
+
+        {/* Pivot indicator dot when selected */}
+        {isSelected && appMode === 'design' && part.pivot !== 'center' && (
+          <mesh>
+            <sphereGeometry args={[0.025, 14, 14]} />
+            <meshBasicMaterial color="#f59e0b" />
+          </mesh>
+        )}
+      </group>
+
+      {showGizmo && outerRef.current && (
+        <TransformControls
+          object={outerRef.current}
+          mode={gizmoMode}
+          size={0.75}
+          onMouseUp={commitTransform}
+        />
+      )}
+    </>
+  );
+}
