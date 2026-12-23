@@ -12,11 +12,13 @@ import {
   SquareHalf,
   Stack,
   Trash,
+  UserCircleDashed,
 } from '@phosphor-icons/react';
 import { PART_ROLE_META, STAGE_MATERIALS } from '../../data/materials';
 import { QUICK_PART_PRESETS } from '../../data/templates';
 import { useActiveProject, useProjectStore } from '../../store/useProjectStore';
 import type { MotionActionType, QuickPartPreset } from '../../types/illusion';
+import { evaluateCompartmentFit, PERFORMER_POSE_META } from '../../utils/collision';
 
 function PresetIcon({ icon }: { icon: QuickPartPreset['icon'] }) {
   switch (icon) {
@@ -54,6 +56,11 @@ export function LeftSidebar() {
   const setSelectedPartId = useProjectStore((s) => s.setSelectedPartId);
   const addPart = useProjectStore((s) => s.addPart);
   const togglePartVisibility = useProjectStore((s) => s.togglePartVisibility);
+
+  const selectedCompartmentId = useProjectStore((s) => s.selectedCompartmentId);
+  const setSelectedCompartmentId = useProjectStore((s) => s.setSelectedCompartmentId);
+  const addCompartment = useProjectStore((s) => s.addCompartment);
+  const toggleCompartmentVisibility = useProjectStore((s) => s.toggleCompartmentVisibility);
 
   const selectedStepId = useProjectStore((s) => s.selectedStepId);
   const setSelectedStepId = useProjectStore((s) => s.setSelectedStepId);
@@ -177,6 +184,91 @@ export function LeftSidebar() {
             </button>
           ))}
         </div>
+      </div>
+
+      {/* Hidden Performer Compartments Section */}
+      <div className="border-b border-[#2a303d] px-3 py-2.5">
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+            <UserCircleDashed size={14} weight="duotone" className="text-cyan-400" />
+            Ngăn giấu người
+            <span className="rounded bg-[#1f242e] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+              {(project.compartments ?? []).length}
+            </span>
+          </h2>
+          <button
+            type="button"
+            onClick={() => addCompartment('crouched')}
+            className="flex items-center gap-0.5 rounded-md bg-cyan-500/15 px-2 py-1 text-[10px] font-semibold text-cyan-300 ring-1 ring-cyan-500/30 transition hover:bg-cyan-500/25"
+          >
+            <Plus size={11} weight="bold" />
+            Thêm ngăn
+          </button>
+        </div>
+
+        {(project.compartments ?? []).length === 0 ? (
+          <p className="rounded-lg border border-dashed border-[#2a303d] px-2.5 py-2 text-[11px] text-slate-500">
+            Chưa có ngăn giấu người. Nhấn “Thêm ngăn” để đặt diễn viên vào đạo cụ.
+          </p>
+        ) : (
+          <div className="max-h-36 space-y-1 overflow-y-auto">
+            {(project.compartments ?? []).map((comp) => {
+              const selected = comp.id === selectedCompartmentId;
+              const fit = evaluateCompartmentFit(comp);
+              return (
+                <div
+                  key={comp.id}
+                  onClick={() => setSelectedCompartmentId(comp.id)}
+                  className={`group flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 transition ${
+                    selected
+                      ? 'border-cyan-500/60 bg-cyan-500/[0.12]'
+                      : 'border-transparent bg-[#1f242e]/60 hover:border-[#2a303d] hover:bg-[#1f242e]'
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: fit.fits ? '#22d3ee' : '#f59e0b' }}
+                      title={fit.fits ? 'Đủ chỗ cho diễn viên' : 'Khoang chật so với người'}
+                    />
+                    <div className="min-w-0">
+                      <div
+                        className={`truncate text-[11px] font-medium ${
+                          !comp.visible
+                            ? 'text-slate-500 line-through'
+                            : selected
+                            ? 'text-cyan-200'
+                            : 'text-slate-200'
+                        }`}
+                      >
+                        {comp.name}
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        {PERFORMER_POSE_META[comp.pose].shortLabel} • {comp.performerHeightCm} cm •{' '}
+                        {fit.fits ? 'Đạt chuẩn' : 'Chật'}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleCompartmentVisibility(comp.id);
+                    }}
+                    title={comp.visible ? 'Ẩn ngăn giấu' : 'Hiện ngăn giấu'}
+                    className={`shrink-0 rounded p-1 transition ${
+                      comp.visible
+                        ? 'text-slate-500 opacity-0 hover:bg-[#171a21] hover:text-slate-200 group-hover:opacity-100'
+                        : 'text-cyan-400 opacity-100 hover:bg-[#171a21]'
+                    }`}
+                  >
+                    {comp.visible ? <Eye size={13} /> : <EyeSlash size={13} />}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Parts Hierarchy List */}

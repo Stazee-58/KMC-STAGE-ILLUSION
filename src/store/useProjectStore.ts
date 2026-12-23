@@ -4,21 +4,26 @@ import type {
   AppMode,
   CameraPreset,
   GizmoMode,
+  HiddenCompartment,
   IllusionProject,
   LengthUnit,
   MotionStep,
+  PerformerPose,
   PropPart,
   QuickPartPreset,
   TemplateKey,
 } from '../types/illusion';
 import { getProjectDuration } from '../utils/animation';
 import {
+  clampCompartmentPatch,
   clampPartPatchAgainstObstacles,
+  findClearCompartmentSpawn,
   findClearSpawnPosition,
+  PERFORMER_POSE_META,
   resolveAllCollisions,
 } from '../utils/collision';
 
-const STORAGE_KEY = 'kmc-stage-illusion-v2';
+const STORAGE_KEY = 'kmc-stage-illusion-v3';
 const MAX_HISTORY = 30;
 
 function makeId(prefix: string): string {
@@ -41,7 +46,10 @@ function loadInitialData(): PersistedData {
             ? parsed.activeProjectId
             : parsed.projects[0].id;
         return {
-          projects: parsed.projects,
+          projects: parsed.projects.map((p) => ({
+            ...p,
+            compartments: Array.isArray(p.compartments) ? p.compartments : [],
+          })),
           activeProjectId: activeId,
         };
       }
@@ -87,12 +95,14 @@ interface ProjectStore {
   unit: LengthUnit;
   projectModalOpen: boolean;
   selectedPartId: string | null;
+  selectedCompartmentId: string | null;
   selectedStepId: string | null;
 
   // Viewport
   xrayMode: boolean;
   showDimensions: boolean;
   showMannequin: boolean;
+  showCompartments: boolean;
   gizmoMode: GizmoMode;
   cameraPreset: CameraPreset;
   cameraRequestId: number;
@@ -122,17 +132,26 @@ interface ProjectStore {
   setUnit: (unit: LengthUnit) => void;
   setProjectModalOpen: (open: boolean) => void;
   setSelectedPartId: (id: string | null) => void;
+  setSelectedCompartmentId: (id: string | null) => void;
   setSelectedStepId: (id: string | null) => void;
 
   // Actions: Viewport
   toggleXrayMode: () => void;
   toggleShowDimensions: () => void;
   toggleShowMannequin: () => void;
+  toggleShowCompartments: () => void;
   setGizmoMode: (mode: GizmoMode) => void;
   requestCameraPreset: (preset: CameraPreset) => void;
   toggleCollisionProtection: () => void;
   clearCollisionNotice: () => void;
   autoResolveCollisions: () => void;
+
+  // Actions: Compartments
+  addCompartment: (pose?: PerformerPose) => void;
+  updateCompartment: (id: string, patch: Partial<HiddenCompartment>) => void;
+  deleteCompartment: (id: string) => void;
+  duplicateCompartment: (id: string) => void;
+  toggleCompartmentVisibility: (id: string) => void;
 
   // Actions: Parts
   addPart: (preset: QuickPartPreset) => void;
@@ -163,11 +182,13 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   unit: 'cm',
   projectModalOpen: false,
   selectedPartId: null,
+  selectedCompartmentId: null,
   selectedStepId: initial.projects[0]?.motionSteps[0]?.id ?? null,
 
   xrayMode: false,
   showDimensions: true,
   showMannequin: true,
+  showCompartments: true,
   gizmoMode: 'select',
   cameraPreset: 'free',
   cameraRequestId: 0,
@@ -190,6 +211,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       projects,
       activeProjectId: newProj.id,
       selectedPartId: null,
+      selectedCompartmentId: null,
       selectedStepId: newProj.motionSteps[0]?.id ?? null,
       projectModalOpen: false,
       pastStack: [],
@@ -208,6 +230,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     set({
       activeProjectId: id,
       selectedPartId: null,
+      selectedCompartmentId: null,
       selectedStepId: proj.motionSteps[0]?.id ?? null,
       projectModalOpen: false,
       pastStack: [],
@@ -252,6 +275,14 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       deltaPosition: s.deltaPosition ? ([...s.deltaPosition] as [number, number, number]) : undefined,
       deltaRotation: s.deltaRotation ? ([...s.deltaRotation] as [number, number, number]) : undefined,
     }));
+    const clonedCompartments: HiddenCompartment[] = (src.compartments ?? []).map((c) => ({
+      ...c,
+      id: makeId('comp'),
+      dimensions: [...c.dimensions] as [number, number, number],
+      position: [...c.position] as [number, number, number],
+      rotation: [...c.rotation] as [number, number, number],
+      linkedPartId: c.linkedPartId ? partIdMap.get(c.linkedPartId) : undefined,
+    }));
     const copy: IllusionProject = {
       ...src,
       id: makeId('proj'),
@@ -259,6 +290,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       createdAt: now,
       updatedAt: now,
       parts: clonedParts,
+      compartments: clonedCompartments,
       motionSteps: clonedSteps,
     };
     const projects = [copy, ...get().projects];
@@ -267,6 +299,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       projects,
       activeProjectId: copy.id,
       selectedPartId: null,
+      selectedCompartmentId: null,
       selectedStepId: copy.motionSteps[0]?.id ?? null,
       pastStack: [],
       futureStack: [],
@@ -287,6 +320,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       projects,
       activeProjectId,
       selectedPartId: null,
+      selectedCompartmentId: null,
       selectedStepId: nextProj?.motionSteps[0]?.id ?? null,
       pastStack: [],
       futureStack: [],
@@ -302,6 +336,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       projects,
       activeProjectId: project.id,
       selectedPartId: null,
+      selectedCompartmentId: null,
       selectedStepId: project.motionSteps[0]?.id ?? null,
       projectModalOpen: false,
       pastStack: [],
@@ -328,12 +363,22 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
 
   setUnit: (unit) => set({ unit }),
   setProjectModalOpen: (open) => set({ projectModalOpen: open }),
-  setSelectedPartId: (id) => set({ selectedPartId: id }),
+  setSelectedPartId: (id) =>
+    set((s) => ({
+      selectedPartId: id,
+      selectedCompartmentId: id ? null : s.selectedCompartmentId,
+    })),
+  setSelectedCompartmentId: (id) =>
+    set((s) => ({
+      selectedCompartmentId: id,
+      selectedPartId: id ? null : s.selectedPartId,
+    })),
   setSelectedStepId: (id) => set({ selectedStepId: id }),
 
   toggleXrayMode: () => set((s) => ({ xrayMode: !s.xrayMode })),
   toggleShowDimensions: () => set((s) => ({ showDimensions: !s.showDimensions })),
   toggleShowMannequin: () => set((s) => ({ showMannequin: !s.showMannequin })),
+  toggleShowCompartments: () => set((s) => ({ showCompartments: !s.showCompartments })),
   setGizmoMode: (mode) => set({ gizmoMode: mode }),
   requestCameraPreset: (preset) =>
     set((s) => ({ cameraPreset: preset, cameraRequestId: s.cameraRequestId + 1 })),
@@ -389,6 +434,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     set({
       projects,
       selectedPartId: newPart.id,
+      selectedCompartmentId: null,
       pastStack: [...state.pastStack.slice(-MAX_HISTORY + 1), snapshot],
       futureStack: [],
     });
@@ -439,6 +485,9 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
             ...p,
             updatedAt: Date.now(),
             parts: p.parts.filter((part) => part.id !== id),
+            compartments: (p.compartments ?? []).map((c) =>
+              c.linkedPartId === id ? { ...c, linkedPartId: undefined } : c
+            ),
             motionSteps: p.motionSteps
               .map((s) => ({ ...s, partIds: s.partIds.filter((pid) => pid !== id) }))
               .filter((s) => s.partIds.length > 0),
@@ -496,6 +545,156 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     const target = proj.parts.find((p) => p.id === id);
     if (!target) return;
     get().updatePart(id, { visible: !target.visible }, false);
+  },
+
+  addCompartment: (pose = 'crouched') => {
+    const state = get();
+    const proj = state.projects.find((p) => p.id === state.activeProjectId);
+    if (!proj) return;
+    const req = PERFORMER_POSE_META[pose].baseRequiredCm;
+    const dims: [number, number, number] = [req[0] + 4, req[1] + 4, req[2] + 4];
+    const baseComp: HiddenCompartment = {
+      id: makeId('comp'),
+      name: `Ngăn giấu người ${(proj.compartments?.length ?? 0) + 1}`,
+      dimensions: dims,
+      position: [0, Math.round((dims[1] / 2 + 2) * 10) / 10, -45],
+      rotation: [0, 0, 0],
+      pose,
+      performerHeightCm: 165,
+      showPerformer: true,
+      visible: true,
+    };
+    const spawnPos = state.collisionProtection
+      ? findClearCompartmentSpawn(proj.parts, proj.compartments ?? [], baseComp)
+      : baseComp.position;
+    const newComp: HiddenCompartment = { ...baseComp, position: spawnPos };
+    const projects = state.projects.map((p) =>
+      p.id === proj.id
+        ? {
+            ...p,
+            compartments: [...(p.compartments ?? []), newComp],
+            updatedAt: Date.now(),
+          }
+        : p
+    );
+    saveData(projects, state.activeProjectId);
+    set({
+      projects,
+      selectedCompartmentId: newComp.id,
+      selectedPartId: null,
+      showCompartments: true,
+    });
+  },
+
+  updateCompartment: (id, patch) => {
+    const state = get();
+    const proj = state.projects.find((p) => p.id === state.activeProjectId);
+    if (!proj) return;
+    const comps = proj.compartments ?? [];
+    let appliedPatch = patch;
+    let notice: string | null = null;
+    if (state.collisionProtection) {
+      const { safePatch, blockedBy } = clampCompartmentPatch(comps, proj.parts, id, patch);
+      appliedPatch = safePatch;
+      if (blockedBy) {
+        notice = `Đã chặn xuyên vật (ngăn giấu): chạm ${blockedBy}`;
+      }
+    }
+    const projects = state.projects.map((p) =>
+      p.id === proj.id
+        ? {
+            ...p,
+            updatedAt: Date.now(),
+            compartments: (p.compartments ?? []).map((c) =>
+              c.id === id ? { ...c, ...appliedPatch } : c
+            ),
+          }
+        : p
+    );
+    saveData(projects, state.activeProjectId);
+    set({
+      projects,
+      collisionNotice: notice ?? state.collisionNotice,
+    });
+  },
+
+  deleteCompartment: (id) => {
+    const state = get();
+    const proj = state.projects.find((p) => p.id === state.activeProjectId);
+    if (!proj) return;
+    const projects = state.projects.map((p) =>
+      p.id === proj.id
+        ? {
+            ...p,
+            updatedAt: Date.now(),
+            compartments: (p.compartments ?? []).filter((c) => c.id !== id),
+          }
+        : p
+    );
+    saveData(projects, state.activeProjectId);
+    set({
+      projects,
+      selectedCompartmentId:
+        state.selectedCompartmentId === id ? null : state.selectedCompartmentId,
+    });
+  },
+
+  duplicateCompartment: (id) => {
+    const state = get();
+    const proj = state.projects.find((p) => p.id === state.activeProjectId);
+    if (!proj) return;
+    const src = (proj.compartments ?? []).find((c) => c.id === id);
+    if (!src) return;
+    const baseCopy: HiddenCompartment = {
+      ...src,
+      id: makeId('comp'),
+      name: `${src.name} (Sao)`,
+      dimensions: [...src.dimensions] as [number, number, number],
+      position: [src.position[0] + src.dimensions[0] + 10, src.position[1], src.position[2]],
+      rotation: [...src.rotation] as [number, number, number],
+      linkedPartId: undefined,
+    };
+    const copy: HiddenCompartment = {
+      ...baseCopy,
+      position: state.collisionProtection
+        ? findClearCompartmentSpawn(proj.parts, proj.compartments ?? [], baseCopy)
+        : baseCopy.position,
+    };
+    const projects = state.projects.map((p) =>
+      p.id === proj.id
+        ? {
+            ...p,
+            updatedAt: Date.now(),
+            compartments: [...(p.compartments ?? []), copy],
+          }
+        : p
+    );
+    saveData(projects, state.activeProjectId);
+    set({
+      projects,
+      selectedCompartmentId: copy.id,
+      selectedPartId: null,
+    });
+  },
+
+  toggleCompartmentVisibility: (id) => {
+    const state = get();
+    const proj = state.projects.find((p) => p.id === state.activeProjectId);
+    if (!proj) return;
+    const target = (proj.compartments ?? []).find((c) => c.id === id);
+    if (!target) return;
+    const projects = state.projects.map((p) =>
+      p.id === proj.id
+        ? {
+            ...p,
+            compartments: (p.compartments ?? []).map((c) =>
+              c.id === id ? { ...c, visible: !c.visible } : c
+            ),
+          }
+        : p
+    );
+    saveData(projects, state.activeProjectId);
+    set({ projects });
   },
 
   undo: () => {

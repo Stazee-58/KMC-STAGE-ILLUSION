@@ -1,15 +1,19 @@
 import { useMemo, useState } from 'react';
 import {
+  CheckCircle,
   Cube,
   DownloadSimple,
   FileCsv,
   Ruler,
   Scales,
+  UserCircleDashed,
   Wallet,
+  Warning,
 } from '@phosphor-icons/react';
 import { PART_ROLE_META, PART_SHAPE_LABELS, STAGE_MATERIALS } from '../../data/materials';
 import { useActiveProject, useProjectStore } from '../../store/useProjectStore';
 import type { PartRole } from '../../types/illusion';
+import { evaluateCompartmentFit, PERFORMER_POSE_META } from '../../utils/collision';
 import { exportCutListCsv, exportProjectJson } from '../../utils/export';
 import {
   calculatePartMetrics,
@@ -24,6 +28,7 @@ export function SpecsDashboard() {
   const unit = useProjectStore((s) => s.unit);
   const setAppMode = useProjectStore((s) => s.setAppMode);
   const setSelectedPartId = useProjectStore((s) => s.setSelectedPartId);
+  const setSelectedCompartmentId = useProjectStore((s) => s.setSelectedCompartmentId);
 
   const [roleFilter, setRoleFilter] = useState<'all' | PartRole>('all');
 
@@ -165,6 +170,67 @@ export function SpecsDashboard() {
             ))}
           </div>
         </section>
+
+        {/* Hidden Performer Compartments Ergonomic Summary */}
+        {(project.compartments ?? []).length > 0 && (
+          <section className="rounded-xl border border-[#2a303d] bg-[#171a21] p-5">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+              <UserCircleDashed size={17} weight="duotone" className="text-cyan-400" />
+              Ngăn giấu người & Kiểm tra không gian diễn viên ({(project.compartments ?? []).length})
+            </h2>
+            <div className="mt-3.5 grid grid-cols-1 gap-3 md:grid-cols-2">
+              {(project.compartments ?? []).map((comp) => {
+                const fit = evaluateCompartmentFit(comp);
+                return (
+                  <button
+                    key={comp.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCompartmentId(comp.id);
+                      setAppMode('design');
+                    }}
+                    className={`flex flex-col rounded-lg border p-3.5 text-left transition hover:brightness-110 ${
+                      fit.fits
+                        ? 'border-cyan-500/35 bg-cyan-500/[0.06]'
+                        : 'border-amber-500/45 bg-amber-500/[0.06]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-white">{comp.name}</span>
+                      <span
+                        className={`flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                          fit.fits
+                            ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300'
+                            : 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                        }`}
+                      >
+                        {fit.fits ? (
+                          <CheckCircle size={11} weight="fill" />
+                        ) : (
+                          <Warning size={11} weight="fill" />
+                        )}
+                        {fit.fits ? 'Đạt chuẩn' : 'Hơi chật'}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-300 tabular-nums">
+                      <span>{PERFORMER_POSE_META[comp.pose].label}</span>
+                      <span className="text-slate-600">•</span>
+                      <span>Người {comp.performerHeightCm} cm</span>
+                    </div>
+                    <div className="mt-1 font-mono text-[11px] text-slate-400 tabular-nums">
+                      Lòng trong: {formatLength(comp.dimensions[0], unit, false)} ×{' '}
+                      {formatLength(comp.dimensions[1], unit, false)} ×{' '}
+                      {formatLength(comp.dimensions[2], unit)} (cần tối thiểu{' '}
+                      {formatLength(fit.required[0], unit, false)}×
+                      {formatLength(fit.required[1], unit, false)}×
+                      {formatLength(fit.required[2], unit)})
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Full Cut List Table */}
         <section className="rounded-xl border border-[#2a303d] bg-[#171a21]">

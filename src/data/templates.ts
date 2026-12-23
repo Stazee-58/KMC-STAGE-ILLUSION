@@ -1,4 +1,11 @@
-import type { IllusionProject, MotionStep, PropPart, QuickPartPreset, TemplateKey } from '../types/illusion';
+import type {
+  HiddenCompartment,
+  IllusionProject,
+  MotionStep,
+  PropPart,
+  QuickPartPreset,
+  TemplateKey,
+} from '../types/illusion';
 
 let _idCounter = 1;
 function uid(prefix: string): string {
@@ -154,24 +161,24 @@ export function createZigZagTemplate(customName?: string): IllusionProject {
 
   // Exact vertical layout (0.0 cm overlap, crisp 0.1–0.8 cm carpentry clearances):
   // Wheels:        y = [0.0 .. 6.0]
-  // Base plinth:   y = [6.1 .. 18.1]
+  // Base plinth:   y = [6.1 .. 18.1], z = [-68.0 .. +34.0] (supports rear chamber!)
   // Bottom tier:   y = [18.2 .. 76.2]   (h = 58)
   // Blade 1 slot:  y = [76.2 .. 79.4]   (blade y = [77.0 .. 78.6])
   // Middle tier:   y = [79.4 .. 135.4]  (bot [79.4..81.8], walls [81.9..132.9], top [133.0..135.4])
   // Blade 2 slot:  y = [135.4 .. 138.6] (blade y = [136.2 .. 137.8])
   // Top tier:      y = [138.6 .. 194.6] (h = 56)
   // Roof cap:      y = [194.7 .. 198.7] (h = 4)
-  // Secret spine:  z = [-45.5 .. -31.5] (behind all back walls z = [-31.0 .. -28.0])
+  // Rear chamber:  hollow 5-walled Black Art spine x = [-40..+2], y = [18.2..196.7], z = [-65.5..-31.5]
   const parts: PropPart[] = [
-    // Wheeled base platform
+    // Extended wheeled base platform supporting both main cabinet & rear hidden spine
     {
       id: uid('part'),
       name: 'Bệ thép có bánh xe',
       shape: 'box',
       materialId: 'steel',
       colorOverride: '#1e2430',
-      dimensions: [86, 12, 68],
-      position: [0, 12.1, 0],
+      dimensions: [86, 12, 102],
+      position: [0, 12.1, -17],
       rotation: [0, 0, 0],
       pivot: 'center',
       role: 'shell',
@@ -210,7 +217,7 @@ export function createZigZagTemplate(customName?: string): IllusionProject {
       materialId: 'aluminum',
       colorOverride: '#334155',
       dimensions: [10, 6, 10],
-      position: [-34, 3, -25],
+      position: [-34, 3, -56],
       rotation: [0, 0, 0],
       pivot: 'center',
       role: 'decor',
@@ -223,7 +230,7 @@ export function createZigZagTemplate(customName?: string): IllusionProject {
       materialId: 'aluminum',
       colorOverride: '#334155',
       dimensions: [10, 6, 10],
-      position: [34, 3, -25],
+      position: [34, 3, -56],
       rotation: [0, 0, 0],
       pivot: 'center',
       role: 'decor',
@@ -384,14 +391,62 @@ export function createZigZagTemplate(customName?: string): IllusionProject {
       role: 'moving',
       visible: true,
     },
-    // Secret Black Art rear baffle strictly behind all back walls (z: -45.5..-31.5)
+    // Hollow 5-walled Black Art rear chamber behind z = -31.5 (hides assistant safely)
     {
       id: uid('part'),
-      name: 'Vách ẩn Black Art (Lưng)',
+      name: 'Vách trái khoang giấu lưng',
       shape: 'box',
       materialId: 'black_art',
-      dimensions: [38, 148, 14],
-      position: [-19, 92.4, -38.5],
+      dimensions: [2, 176.4, 34],
+      position: [-39, 106.4, -48.5],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'secret',
+      visible: true,
+    },
+    {
+      id: uid('part'),
+      name: 'Vách phải khoang giấu lưng',
+      shape: 'box',
+      materialId: 'black_art',
+      dimensions: [2, 176.4, 34],
+      position: [1, 106.4, -48.5],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'secret',
+      visible: true,
+    },
+    {
+      id: uid('part'),
+      name: 'Vách hậu khoang giấu lưng',
+      shape: 'box',
+      materialId: 'black_art',
+      dimensions: [37.8, 176.4, 2],
+      position: [-19, 106.4, -64.5],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'secret',
+      visible: true,
+    },
+    {
+      id: uid('part'),
+      name: 'Đáy khoang giấu lưng',
+      shape: 'box',
+      materialId: 'eva_foam',
+      dimensions: [37.8, 2, 31.8],
+      position: [-19, 19.2, -47.5],
+      rotation: [0, 0, 0],
+      pivot: 'center',
+      role: 'secret',
+      visible: true,
+    },
+    {
+      id: uid('part'),
+      name: 'Nóc khoang giấu lưng',
+      shape: 'box',
+      materialId: 'black_art',
+      dimensions: [42, 2, 32.8],
+      position: [-19, 195.7, -49.1],
       rotation: [0, 0, 0],
       pivot: 'center',
       role: 'secret',
@@ -574,14 +629,30 @@ export function createZigZagTemplate(customName?: string): IllusionProject {
     },
   ];
 
+  const compartments: HiddenCompartment[] = [
+    {
+      id: uid('comp'),
+      name: 'Ngăn giấu trợ lý (Khoang lưng)',
+      dimensions: [36, 170, 29],
+      position: [-19, 106.4, -47.5],
+      rotation: [0, 0, 0],
+      pose: 'zig_zag_lean',
+      performerHeightCm: 165,
+      showPerformer: true,
+      visible: true,
+      notes: 'Khoang rỗng Black Art phía sau tủ, tách biệt hoàn toàn với 2 lưỡi dao và khoang trượt.',
+    },
+  ];
+
   return {
     id: uid('proj'),
     name: customName || 'Zig-Zag Girl (Cắt người 3 tầng)',
-    description: 'Đạo cụ tủ 3 khoang kinh điển với khe dao chuẩn xác, 2 lưỡi thép cắt ngang và khoang giữa trượt lệch tâm 44 cm.',
+    description: 'Tủ 3 khoang kinh điển kèm khoang rỗng Black Art phía sau giấu trợ lý an toàn 100% khỏi 2 lưỡi dao thép.',
     category: 'Tủ ảo thuật lớn',
     createdAt: now,
     updatedAt: now,
     parts,
+    compartments,
     motionSteps,
   };
 }
@@ -800,14 +871,30 @@ export function createSubTrunkTemplate(customName?: string): IllusionProject {
     },
   ];
 
+  const compartments: HiddenCompartment[] = [
+    {
+      id: uid('comp'),
+      name: 'Ngăn giấu người trong hòm',
+      dimensions: [86, 58, 52],
+      position: [0, 44.5, 0],
+      rotation: [0, 0, 0],
+      pose: 'crouched',
+      performerHeightCm: 162,
+      showPerformer: true,
+      visible: true,
+      notes: 'Nằm gọn trên lớp lót xốp EVA, cách nắp hòm 2.8 cm để thao tác chốt cửa thoát hiểm sau.',
+    },
+  ];
+
   return {
     id: uid('proj'),
     name: customName || 'Sub Trunk (Hòm Hoán Đổi)',
-    description: 'Hòm Metamorphosis chuẩn 110×76×66 cm kèm cửa thoát hiểm bí mật mở ra ngoài và màn rèm nhung thả nhanh.',
+    description: 'Hòm Metamorphosis chuẩn 110×76×66 cm kèm không gian ngồi thu người bên trong và cửa thoát hiểm bí mật.',
     category: 'Hoán đổi tốc độ',
     createdAt: now,
     updatedAt: now,
     parts,
+    compartments,
     motionSteps,
   };
 }
@@ -817,20 +904,21 @@ export function createMirrorBoxTemplate(customName?: string): IllusionProject {
   const frontDoorId = uid('part');
   const topLidId = uid('part');
   const mirrorId = uid('part');
-  const revealObjId = uid('part');
+  const liftPadId = uid('part');
 
-  // Exact layout (0 overlap):
+  // Authentic human-scale Mirror Box (114 x 98 x 114 cm, 0.0 mm overlap):
   // Legs:          y = [0.0 .. 45.0]
   // Floor plate:   y = [45.1 .. 49.1]
-  // Side walls:    y = [49.2 .. 133.2], x = ±43.5
-  // Back wall:     y = [49.2 .. 133.2], x = [-41.9 .. +41.9], z = [-45.0 .. -42.0]
-  // Front frame:   y = [45.2 .. 133.2], z = [45.1 .. 48.1]
-  // Front door:    y = [51.2 .. 131.2], z = [48.3 .. 50.5], pivot left
-  // Top lid:       y = [133.4 .. 137.4], pivot back, swings upward (-105° X)
-  // 45° mirror:    vertical diagonal 112 × 82 × 1.2 at [0, 91.2, 0], rot [0, 45, 0]
-  //                (plane x + z = 0; corners reach ±40.0 cm < ±42.0 cm inner walls)
-  // Reveal cube:   24 × 24 × 24 at [-24, 61.5, -24] (16.4 cm clear behind mirror,
-  //                6 cm clear from back/left walls, lifts straight up +86 cm cleanly!)
+  // Side walls:    y = [49.2 .. 143.2], x = ±55.5 (inner x = ±54)
+  // Back wall:     y = [49.2 .. 143.2], x = [-53.9 .. +53.9], z = [-57.0 .. -54.0] (inner z = -54)
+  // Front frame:   y = [45.2 .. 143.2], z = [57.1 .. 60.1]
+  // Front door:    y = [51.2 .. 141.2], z = [60.3 .. 62.5], pivot left
+  // Top lid:       y = [143.4 .. 147.4], pivot back, swings upward (-105° X)
+  // 45° mirror:    vertical diagonal 144 × 90 × 1.2 at [0, 96.2, 0], rot [0, 45, 0]
+  //                (plane x + z = 0; corners reach ±51.33 cm < ±54.0 cm inner walls)
+  // Lift pad:      48 × 2.4 × 36 at [-20, 50.6, -20], rot [0, 45, 0]
+  // Hidden comp:   50 × 74 × 38 crouched (160 cm) at [-20, 89.2, -20], rot [0, 45, 0],
+  //                linked to liftPadId — lifts cleanly +64 cm straight out open top!
   const parts: PropPart[] = [
     {
       id: uid('part'),
@@ -838,7 +926,7 @@ export function createMirrorBoxTemplate(customName?: string): IllusionProject {
       shape: 'cylinder',
       materialId: 'aluminum',
       dimensions: [5, 45, 5],
-      position: [-41, 22.5, 41],
+      position: [-53, 22.5, 53],
       rotation: [0, 0, 0],
       pivot: 'center',
       role: 'shell',
@@ -850,7 +938,7 @@ export function createMirrorBoxTemplate(customName?: string): IllusionProject {
       shape: 'cylinder',
       materialId: 'aluminum',
       dimensions: [5, 45, 5],
-      position: [41, 22.5, 41],
+      position: [53, 22.5, 53],
       rotation: [0, 0, 0],
       pivot: 'center',
       role: 'shell',
@@ -862,7 +950,7 @@ export function createMirrorBoxTemplate(customName?: string): IllusionProject {
       shape: 'cylinder',
       materialId: 'aluminum',
       dimensions: [5, 45, 5],
-      position: [-41, 22.5, -41],
+      position: [-53, 22.5, -53],
       rotation: [0, 0, 0],
       pivot: 'center',
       role: 'shell',
@@ -874,7 +962,7 @@ export function createMirrorBoxTemplate(customName?: string): IllusionProject {
       shape: 'cylinder',
       materialId: 'aluminum',
       dimensions: [5, 45, 5],
-      position: [41, 22.5, -41],
+      position: [53, 22.5, -53],
       rotation: [0, 0, 0],
       pivot: 'center',
       role: 'shell',
@@ -885,7 +973,7 @@ export function createMirrorBoxTemplate(customName?: string): IllusionProject {
       name: 'Đáy hộp Black Art',
       shape: 'box',
       materialId: 'black_art',
-      dimensions: [90, 4, 90],
+      dimensions: [114, 4, 114],
       position: [0, 47.1, 0],
       rotation: [0, 0, 0],
       pivot: 'center',
@@ -898,8 +986,8 @@ export function createMirrorBoxTemplate(customName?: string): IllusionProject {
       shape: 'box',
       materialId: 'plywood',
       colorOverride: '#1e2430',
-      dimensions: [3, 84, 90],
-      position: [-43.5, 91.2, 0],
+      dimensions: [3, 94, 114],
+      position: [-55.5, 96.2, 0],
       rotation: [0, 0, 0],
       pivot: 'center',
       role: 'shell',
@@ -911,8 +999,8 @@ export function createMirrorBoxTemplate(customName?: string): IllusionProject {
       shape: 'box',
       materialId: 'plywood',
       colorOverride: '#1e2430',
-      dimensions: [3, 84, 90],
-      position: [43.5, 91.2, 0],
+      dimensions: [3, 94, 114],
+      position: [55.5, 96.2, 0],
       rotation: [0, 0, 0],
       pivot: 'center',
       role: 'shell',
@@ -923,8 +1011,8 @@ export function createMirrorBoxTemplate(customName?: string): IllusionProject {
       name: 'Vách sau Black Art',
       shape: 'box',
       materialId: 'black_art',
-      dimensions: [83.8, 84, 3],
-      position: [0, 91.2, -43.5],
+      dimensions: [107.8, 94, 3],
+      position: [0, 96.2, -55.5],
       rotation: [0, 0, 0],
       pivot: 'center',
       role: 'shell',
@@ -935,8 +1023,8 @@ export function createMirrorBoxTemplate(customName?: string): IllusionProject {
       name: 'Khung mặt trước nhôm',
       shape: 'frame',
       materialId: 'aluminum',
-      dimensions: [90, 88, 3],
-      position: [0, 89.2, 46.6],
+      dimensions: [114, 98, 3],
+      position: [0, 94.2, 58.6],
       rotation: [0, 0, 0],
       pivot: 'center',
       role: 'decor',
@@ -949,8 +1037,8 @@ export function createMirrorBoxTemplate(customName?: string): IllusionProject {
       shape: 'box',
       materialId: 'mdf',
       colorOverride: '#1e3a8a',
-      dimensions: [82, 80, 2.2],
-      position: [0, 91.2, 49.4],
+      dimensions: [104, 90, 2.2],
+      position: [0, 96.2, 61.4],
       rotation: [0, 0, 0],
       pivot: 'left',
       role: 'moving',
@@ -962,8 +1050,8 @@ export function createMirrorBoxTemplate(customName?: string): IllusionProject {
       shape: 'box',
       materialId: 'mdf',
       colorOverride: '#1e3a8a',
-      dimensions: [90, 4, 90],
-      position: [0, 135.4, 0],
+      dimensions: [114, 4, 114],
+      position: [0, 145.4, 0],
       rotation: [0, 0, 0],
       pivot: 'back',
       role: 'moving',
@@ -974,25 +1062,41 @@ export function createMirrorBoxTemplate(customName?: string): IllusionProject {
       name: 'Tấm gương quang học 45°',
       shape: 'mirror_panel',
       materialId: 'mirror',
-      dimensions: [112, 82, 1.2],
-      position: [0, 91.2, 0],
+      dimensions: [144, 90, 1.2],
+      position: [0, 96.2, 0],
       rotation: [0, 45, 0],
       pivot: 'center',
       role: 'secret',
       visible: true,
     },
     {
-      id: revealObjId,
-      name: 'Vật thể xuất hiện (Khối vàng)',
+      id: liftPadId,
+      name: 'Bệ nâng trợ lý (Sau gương)',
       shape: 'box',
-      materialId: 'acrylic',
-      colorOverride: '#f59e0b',
-      dimensions: [24, 24, 24],
-      position: [-24, 61.5, -24],
-      rotation: [0, 0, 0],
+      materialId: 'eva_foam',
+      colorOverride: '#334155',
+      dimensions: [48, 2.4, 36],
+      position: [-20, 50.6, -20],
+      rotation: [0, 45, 0],
       pivot: 'center',
       role: 'secret',
       visible: true,
+    },
+  ];
+
+  const compartments: HiddenCompartment[] = [
+    {
+      id: uid('comp'),
+      name: 'Ngăn giấu người sau gương 45°',
+      dimensions: [50, 74, 38],
+      position: [-20, 89.2, -20],
+      rotation: [0, 45, 0],
+      pose: 'crouched',
+      performerHeightCm: 160,
+      showPerformer: true,
+      visible: true,
+      linkedPartId: liftPadId,
+      notes: 'Ẩn hoàn toàn trong khoang tam giác phía sau gương 45°, đi cùng bệ nâng khi mở nắp trên.',
     },
   ];
 
@@ -1029,10 +1133,10 @@ export function createMirrorBoxTemplate(customName?: string): IllusionProject {
     },
     {
       id: uid('step'),
-      name: 'Nâng vật thể xuất hiện ra khỏi hộp',
-      partIds: [revealObjId],
+      name: 'Nâng trợ lý xuất hiện ra khỏi hộp',
+      partIds: [liftPadId],
       actionType: 'translate',
-      deltaPosition: [0, 86, 0],
+      deltaPosition: [0, 64, 0],
       startTime: 4.1,
       duration: 1.4,
       easing: 'easeInOut',
@@ -1042,11 +1146,12 @@ export function createMirrorBoxTemplate(customName?: string): IllusionProject {
   return {
     id: uid('proj'),
     name: customName || 'Hộp Gương 45° (Mirror Box)',
-    description: 'Hộp vuông đặt gương dọc chéo 45° chuẩn xác; vật thể xuất hiện nằm tách biệt hoàn toàn phía sau gương.',
+    description: 'Hộp xuất hiện người cỡ lớn 114×98×114 cm đặt gương chéo 45° và bệ nâng trợ lý ẩn hoàn toàn.',
     category: 'Ảo giác quang học',
     createdAt: now,
     updatedAt: now,
     parts,
+    compartments,
     motionSteps,
   };
 }
@@ -1057,14 +1162,15 @@ export function createLevitationTemplate(customName?: string): IllusionProject {
   const topTrimId = uid('part');
   const pistonId = uid('part');
 
-  // Exact hollow stage base layout (0 overlap):
+  // Exact hollow deceptive stage base layout (0 overlap, hides lying performer):
   // Floor plate:    y = [0.0 .. 2.0]
-  // Side walls:     y = [2.1 .. 22.0], x = ±90.5
-  // Front/Back:     y = [2.1 .. 22.0], x = [-88.9 .. +88.9], z = ±44.5
-  // Front curtain:  y = [0.1 .. 21.9], z = [46.2 .. 49.4]
-  // Outer collar:   y = [2.1 .. 16.1], z = -16, r = 9 (inside hollow base!)
-  // Moving piston:  y = [16.3 .. 27.7], z = -16, r = 5 (lifts +72 cm cleanly!)
-  // Tabletop:       y = [29.0 .. 35.0], 172 × 6 × 68
+  // Side walls:     y = [2.1 .. 38.0], x = ±90.5
+  // Front/Back:     y = [2.1 .. 38.0], x = [-88.9 .. +88.9], z = ±44.5
+  // Front curtain:  y = [0.1 .. 37.9], z = [46.2 .. 49.4]
+  // Outer collar:   y = [2.1 .. 26.1], z = -28, r = 9 (inside rear bay!)
+  // Moving piston:  y = [26.3 .. 43.7], z = -28, r = 5 (lifts +72 cm cleanly!)
+  // Hidden comp:    166 × 32 × 46 lying (165 cm) at [0, 19, 15] -> y=[3..35], z=[-8..+38]
+  // Tabletop:       y = [45.0 .. 51.0], 172 × 6 × 68
   // Aluminum trim:  frame 180 × 76 × 4 rotated [90, 0, 0], frameThickness = 3.8
   //                 (inner opening 172.4 × 68.4 hugs tabletop with 0.2 cm gap!)
   const parts: PropPart[] = [
@@ -1085,8 +1191,8 @@ export function createLevitationTemplate(customName?: string): IllusionProject {
       name: 'Vách trái bệ sân khấu',
       shape: 'box',
       materialId: 'black_art',
-      dimensions: [3, 19.9, 92],
-      position: [-90.5, 12.05, 0],
+      dimensions: [3, 35.9, 92],
+      position: [-90.5, 20.05, 0],
       rotation: [0, 0, 0],
       pivot: 'center',
       role: 'shell',
@@ -1097,8 +1203,8 @@ export function createLevitationTemplate(customName?: string): IllusionProject {
       name: 'Vách phải bệ sân khấu',
       shape: 'box',
       materialId: 'black_art',
-      dimensions: [3, 19.9, 92],
-      position: [90.5, 12.05, 0],
+      dimensions: [3, 35.9, 92],
+      position: [90.5, 20.05, 0],
       rotation: [0, 0, 0],
       pivot: 'center',
       role: 'shell',
@@ -1109,8 +1215,8 @@ export function createLevitationTemplate(customName?: string): IllusionProject {
       name: 'Vách trước bệ sân khấu',
       shape: 'box',
       materialId: 'black_art',
-      dimensions: [177.8, 19.9, 3],
-      position: [0, 12.05, 44.5],
+      dimensions: [177.8, 35.9, 3],
+      position: [0, 20.05, 44.5],
       rotation: [0, 0, 0],
       pivot: 'center',
       role: 'shell',
@@ -1121,8 +1227,8 @@ export function createLevitationTemplate(customName?: string): IllusionProject {
       name: 'Vách sau bệ sân khấu',
       shape: 'box',
       materialId: 'black_art',
-      dimensions: [177.8, 19.9, 3],
-      position: [0, 12.05, -44.5],
+      dimensions: [177.8, 35.9, 3],
+      position: [0, 20.05, -44.5],
       rotation: [0, 0, 0],
       pivot: 'center',
       role: 'shell',
@@ -1133,8 +1239,8 @@ export function createLevitationTemplate(customName?: string): IllusionProject {
       name: 'Rèm nhung viền chân đế',
       shape: 'curtain',
       materialId: 'velvet_curtain',
-      dimensions: [186, 21.8, 3.2],
-      position: [0, 11, 47.8],
+      dimensions: [186, 37.8, 3.2],
+      position: [0, 19, 47.8],
       rotation: [0, 0, 0],
       pivot: 'top',
       role: 'decor',
@@ -1146,8 +1252,8 @@ export function createLevitationTemplate(customName?: string): IllusionProject {
       shape: 'cylinder',
       materialId: 'steel',
       colorOverride: '#334155',
-      dimensions: [18, 14, 18],
-      position: [0, 9.1, -16],
+      dimensions: [18, 24, 18],
+      position: [0, 14.1, -28],
       rotation: [0, 0, 0],
       pivot: 'bottom',
       role: 'secret',
@@ -1158,8 +1264,8 @@ export function createLevitationTemplate(customName?: string): IllusionProject {
       name: 'Trục nâng thép thủy lực',
       shape: 'cylinder',
       materialId: 'steel',
-      dimensions: [10, 11.4, 10],
-      position: [0, 22, -16],
+      dimensions: [10, 17.4, 10],
+      position: [0, 35, -28],
       rotation: [0, 0, 0],
       pivot: 'bottom',
       role: 'secret',
@@ -1172,7 +1278,7 @@ export function createLevitationTemplate(customName?: string): IllusionProject {
       materialId: 'mdf',
       colorOverride: '#17191f',
       dimensions: [172, 6, 68],
-      position: [0, 32, 0],
+      position: [0, 48, 0],
       rotation: [0, 0, 0],
       pivot: 'center',
       role: 'moving',
@@ -1184,12 +1290,27 @@ export function createLevitationTemplate(customName?: string): IllusionProject {
       shape: 'frame',
       materialId: 'aluminum',
       dimensions: [180, 76, 4],
-      position: [0, 32, 0],
+      position: [0, 48, 0],
       rotation: [90, 0, 0],
       pivot: 'center',
       role: 'moving',
       visible: true,
       frameThickness: 3.8,
+    },
+  ];
+
+  const compartments: HiddenCompartment[] = [
+    {
+      id: uid('comp'),
+      name: 'Ngăn giấu người trong đế bàn',
+      dimensions: [166, 32, 46],
+      position: [0, 19, 15],
+      rotation: [0, 0, 0],
+      pose: 'lying',
+      performerHeightCm: 165,
+      showPerformer: true,
+      visible: true,
+      notes: 'Khoang nằm ngang ẩn sau rèm nhung Black Art, tách biệt hoàn toàn với trụ thủy lực ở phía sau.',
     },
   ];
 
@@ -1259,11 +1380,12 @@ export function createLevitationTemplate(customName?: string): IllusionProject {
   return {
     id: uid('proj'),
     name: customName || 'Bàn Bay (Levitation Platform)',
-    description: 'Bệ hộp rỗng chuẩn xác chứa trụ thép thủy lực bên trong và viền nhôm ôm khít mặt bàn bay.',
+    description: 'Bệ hộp rỗng chuẩn xác chứa ngăn nằm ẩn giấu trợ lý, trụ nâng thủy lực tách biệt và viền nhôm ôm khít mặt bàn bay.',
     category: 'Bay lơ lửng',
     createdAt: now,
     updatedAt: now,
     parts,
+    compartments,
     motionSteps,
   };
 }
@@ -1292,6 +1414,7 @@ export function createBlankProject(customName?: string): IllusionProject {
         visible: true,
       },
     ],
+    compartments: [],
     motionSteps: [],
   };
 }
@@ -1306,29 +1429,29 @@ export const TEMPLATE_CATALOG: Array<{
   {
     key: 'zigzag',
     title: 'Zig-Zag Girl',
-    subtitle: 'Tủ 3 khoang, khe dao chuẩn xác & trượt khoang giữa 44 cm không cạ.',
-    dimensionsLabel: '86 × 199 × 82 cm',
+    subtitle: 'Tủ 3 khoang kèm khoang rỗng Black Art phía sau giấu trợ lý chữ S an toàn.',
+    dimensionsLabel: '86 × 199 × 104 cm',
     category: 'Tủ lớn',
   },
   {
     key: 'sub_trunk',
     title: 'Sub Trunk (Hoán đổi)',
-    subtitle: 'Hòm viền nhôm, cửa bí mật mở ra ngoài & rèm nhung thả chuẩn.',
+    subtitle: 'Hòm viền nhôm, không gian ngồi thu người, cửa bí mật & rèm nhung.',
     dimensionsLabel: '144 × 234 × 96 cm',
     category: 'Hoán đổi',
   },
   {
     key: 'mirror_box',
     title: 'Hộp Gương 45°',
-    subtitle: 'Hộp chân nhôm, gương dọc chéo 45° & khoang giấu đồ tách biệt.',
-    dimensionsLabel: '90 × 137 × 95 cm',
+    subtitle: 'Hộp cỡ lớn 114×98×114 cm, gương dọc 45° & bệ nâng trợ lý phía sau.',
+    dimensionsLabel: '114 × 147 × 122 cm',
     category: 'Quang học',
   },
   {
     key: 'levitation',
     title: 'Bàn Bay (Levitation)',
-    subtitle: 'Bệ hộp rỗng, trụ nâng thủy lực & viền nhôm ôm khít mặt bàn bay.',
-    dimensionsLabel: '186 × 35 × 96 cm',
+    subtitle: 'Bệ hộp rỗng giấu trợ lý nằm ngang, trụ thủy lực & viền nhôm ôm khít.',
+    dimensionsLabel: '186 × 51 × 96 cm',
     category: 'Bay lơ lửng',
   },
   {

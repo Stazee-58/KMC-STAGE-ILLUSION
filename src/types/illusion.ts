@@ -72,6 +72,22 @@ export interface MotionStep {
   easing: EasingType;
 }
 
+export type PerformerPose = 'standing' | 'zig_zag_lean' | 'crouched' | 'lying';
+
+export interface HiddenCompartment {
+  id: string;
+  name: string;
+  dimensions: [number, number, number]; // interior clear [W, H, D] in cm
+  position: [number, number, number];   // center [x, y, z] in cm
+  rotation: [number, number, number];   // degrees [rx, ry, rz]
+  pose: PerformerPose;
+  performerHeightCm: number;            // 140..185 cm (default 165)
+  showPerformer: boolean;
+  visible: boolean;
+  linkedPartId?: string;                // if set, moves with this PropPart during simulation
+  notes?: string;
+}
+
 export interface IllusionProject {
   id: string;
   name: string;
@@ -80,6 +96,7 @@ export interface IllusionProject {
   createdAt: number;
   updatedAt: number;
   parts: PropPart[];
+  compartments: HiddenCompartment[];
   motionSteps: MotionStep[];
 }
 

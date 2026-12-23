@@ -1,11 +1,15 @@
 import {
   AlignBottom,
+  CheckCircle,
   Copy,
   Lock,
   LockOpen,
+  MagicWand,
   PlayCircle,
   Plus,
   Trash,
+  UserCircleDashed,
+  Warning,
 } from '@phosphor-icons/react';
 import {
   MATERIAL_LIST,
@@ -21,9 +25,11 @@ import type {
   MotionActionType,
   PartRole,
   PartShape,
+  PerformerPose,
   PivotMode,
 } from '../../types/illusion';
 import { EASING_LABELS } from '../../utils/animation';
+import { evaluateCompartmentFit, PERFORMER_POSE_META } from '../../utils/collision';
 import {
   calculatePartMetrics,
   calculateProjectSummary,
@@ -83,6 +89,11 @@ export function RightInspector() {
   const updatePart = useProjectStore((s) => s.updatePart);
   const duplicatePart = useProjectStore((s) => s.duplicatePart);
   const deletePart = useProjectStore((s) => s.deletePart);
+
+  const selectedCompartmentId = useProjectStore((s) => s.selectedCompartmentId);
+  const updateCompartment = useProjectStore((s) => s.updateCompartment);
+  const duplicateCompartment = useProjectStore((s) => s.duplicateCompartment);
+  const deleteCompartment = useProjectStore((s) => s.deleteCompartment);
 
   const selectedStepId = useProjectStore((s) => s.selectedStepId);
   const updateMotionStep = useProjectStore((s) => s.updateMotionStep);
@@ -410,6 +421,372 @@ export function RightInspector() {
                 );
               })}
             </div>
+          </div>
+        </div>
+      </aside>
+    );
+  }
+
+  // ---------------- DESIGN MODE: HIDDEN COMPARTMENT INSPECTOR ----------------
+  const selectedComp = (project.compartments ?? []).find((c) => c.id === selectedCompartmentId) ?? null;
+  if (selectedComp) {
+    const fit = evaluateCompartmentFit(selectedComp);
+    const autoFitDimensions = () => {
+      updateCompartment(selectedComp.id, {
+        dimensions: [
+          Math.max(selectedComp.dimensions[0], fit.required[0] + 2),
+          Math.max(selectedComp.dimensions[1], fit.required[1] + 2),
+          Math.max(selectedComp.dimensions[2], fit.required[2] + 2),
+        ],
+      });
+    };
+    const snapCompToFloor = () => {
+      updateCompartment(selectedComp.id, {
+        position: [
+          selectedComp.position[0],
+          Math.round((selectedComp.dimensions[1] / 2) * 10) / 10,
+          selectedComp.position[2],
+        ],
+      });
+    };
+
+    return (
+      <aside className="flex h-full w-[300px] shrink-0 flex-col border-l border-[#2a303d] bg-[#171a21]">
+        <div className="flex items-center justify-between border-b border-[#2a303d] px-3.5 py-2.5">
+          <span className="flex items-center gap-1.5 text-xs font-semibold text-cyan-300">
+            <UserCircleDashed size={15} weight="duotone" />
+            Ngăn giấu người
+          </span>
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => duplicateCompartment(selectedComp.id)}
+              title="Nhân bản ngăn giấu"
+              className="rounded-md p-1.5 text-slate-400 transition hover:bg-[#1f242e] hover:text-white"
+            >
+              <Copy size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => deleteCompartment(selectedComp.id)}
+              title="Xóa ngăn giấu"
+              className="rounded-md p-1.5 text-slate-400 transition hover:bg-red-500/15 hover:text-red-400"
+            >
+              <Trash size={14} />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 space-y-4 overflow-y-auto p-3.5">
+          {/* Ergonomic Fit Card */}
+          <div
+            className={`rounded-xl border p-3 ${
+              fit.fits
+                ? 'border-cyan-500/40 bg-cyan-500/[0.08]'
+                : 'border-amber-500/50 bg-amber-500/[0.08]'
+            }`}
+          >
+            <div className="flex items-center gap-2 text-xs font-semibold">
+              {fit.fits ? (
+                <>
+                  <CheckCircle size={15} weight="fill" className="text-cyan-400" />
+                  <span className="text-cyan-200">Đủ chỗ cho diễn viên {selectedComp.performerHeightCm} cm</span>
+                </>
+              ) : (
+                <>
+                  <Warning size={15} weight="fill" className="text-amber-400" />
+                  <span className="text-amber-200">Khoang hơi chật</span>
+                </>
+              )}
+            </div>
+            <div className="mt-1.5 font-mono text-[10px] text-slate-300 tabular-nums">
+              Tối thiểu cần: {fit.required[0]} × {fit.required[1]} × {fit.required[2]} cm
+            </div>
+            {!fit.fits && (
+              <>
+                <ul className="mt-1 space-y-0.5 text-[11px] text-amber-200/90">
+                  {fit.issues.map((iss) => (
+                    <li key={iss}>• {iss}</li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  onClick={autoFitDimensions}
+                  className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-md bg-amber-500 px-2.5 py-1.5 text-[11px] font-semibold text-slate-950 transition hover:bg-amber-400"
+                >
+                  <MagicWand size={13} weight="bold" />
+                  Tự động vừa khít người
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* Name & Pose */}
+          <div className="space-y-2.5">
+            <div>
+              <label className="mb-1 block text-[10px] font-medium text-slate-400">Tên ngăn giấu</label>
+              <input
+                type="text"
+                value={selectedComp.name}
+                onChange={(e) => updateCompartment(selectedComp.id, { name: e.target.value })}
+                className="w-full rounded-lg border border-[#2a303d] bg-[#111317] px-2.5 py-1.5 text-xs font-medium text-white focus:border-cyan-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <span className="mb-1 block text-[10px] font-medium text-slate-400">
+                Tư thế diễn viên bên trong
+              </span>
+              <div className="grid grid-cols-2 gap-1">
+                {(['standing', 'zig_zag_lean', 'crouched', 'lying'] as PerformerPose[]).map(
+                  (pose) => {
+                    const active = selectedComp.pose === pose;
+                    return (
+                      <button
+                        key={pose}
+                        type="button"
+                        onClick={() => updateCompartment(selectedComp.id, { pose })}
+                        className={`rounded-md border px-2 py-1.5 text-[11px] font-medium transition ${
+                          active
+                            ? 'border-cyan-500/60 bg-cyan-500/20 text-cyan-200'
+                            : 'border-[#2a303d] bg-[#111317] text-slate-300 hover:bg-[#1f242e]'
+                        }`}
+                      >
+                        {PERFORMER_POSE_META[pose].shortLabel}
+                      </button>
+                    );
+                  }
+                )}
+              </div>
+              <p className="mt-1 text-[10px] leading-snug text-slate-400">
+                {PERFORMER_POSE_META[selectedComp.pose].description}
+              </p>
+            </div>
+
+            {/* Performer Height */}
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <span className="text-[10px] font-medium text-slate-400">Chiều cao diễn viên</span>
+                <span className="font-mono text-xs font-semibold text-cyan-300 tabular-nums">
+                  {selectedComp.performerHeightCm} cm
+                </span>
+              </div>
+              <input
+                type="range"
+                min={140}
+                max={185}
+                value={selectedComp.performerHeightCm}
+                onChange={(e) =>
+                  updateCompartment(selectedComp.id, {
+                    performerHeightCm: Number(e.target.value),
+                  })
+                }
+                className="kmc-range w-full"
+              />
+            </div>
+
+            <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[#2a303d] bg-[#111317] px-2.5 py-2 text-xs text-slate-200">
+              <span>Hiện mô hình người 3D</span>
+              <input
+                type="checkbox"
+                checked={selectedComp.showPerformer}
+                onChange={(e) =>
+                  updateCompartment(selectedComp.id, { showPerformer: e.target.checked })
+                }
+                className="h-3.5 w-3.5 accent-cyan-500"
+              />
+            </label>
+          </div>
+
+          {/* Interior Clear Dimensions */}
+          <div className="space-y-2 border-t border-[#2a303d] pt-3.5">
+            <span className="block text-xs font-semibold text-white">
+              Kích thước lòng trong ({unit})
+            </span>
+            <div className="grid grid-cols-3 gap-2">
+              <NumberField
+                label="Rộng (X)"
+                value={toUnitInput(selectedComp.dimensions[0], unit)}
+                step={unit === 'mm' ? 10 : 1}
+                onChange={(v) =>
+                  updateCompartment(selectedComp.id, {
+                    dimensions: [
+                      Math.max(10, fromUnitInput(v, unit)),
+                      selectedComp.dimensions[1],
+                      selectedComp.dimensions[2],
+                    ],
+                  })
+                }
+              />
+              <NumberField
+                label="Cao (Y)"
+                value={toUnitInput(selectedComp.dimensions[1], unit)}
+                step={unit === 'mm' ? 10 : 1}
+                onChange={(v) =>
+                  updateCompartment(selectedComp.id, {
+                    dimensions: [
+                      selectedComp.dimensions[0],
+                      Math.max(10, fromUnitInput(v, unit)),
+                      selectedComp.dimensions[2],
+                    ],
+                  })
+                }
+              />
+              <NumberField
+                label="Sâu (Z)"
+                value={toUnitInput(selectedComp.dimensions[2], unit)}
+                step={unit === 'mm' ? 10 : 1}
+                onChange={(v) =>
+                  updateCompartment(selectedComp.id, {
+                    dimensions: [
+                      selectedComp.dimensions[0],
+                      selectedComp.dimensions[1],
+                      Math.max(10, fromUnitInput(v, unit)),
+                    ],
+                  })
+                }
+              />
+            </div>
+          </div>
+
+          {/* Position & Rotation */}
+          <div className="space-y-2.5 border-t border-[#2a303d] pt-3.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-white">Vị trí ({unit})</span>
+              <button
+                type="button"
+                onClick={snapCompToFloor}
+                className="flex items-center gap-1 rounded bg-[#1f242e] px-2 py-1 text-[10px] font-medium text-cyan-300 transition hover:bg-cyan-500/20"
+              >
+                <AlignBottom size={12} weight="bold" />
+                Đặt sát sàn
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <NumberField
+                label="X"
+                value={toUnitInput(selectedComp.position[0], unit)}
+                step={unit === 'mm' ? 10 : 1}
+                onChange={(v) =>
+                  updateCompartment(selectedComp.id, {
+                    position: [
+                      fromUnitInput(v, unit),
+                      selectedComp.position[1],
+                      selectedComp.position[2],
+                    ],
+                  })
+                }
+              />
+              <NumberField
+                label="Y (Cao)"
+                value={toUnitInput(selectedComp.position[1], unit)}
+                step={unit === 'mm' ? 10 : 1}
+                onChange={(v) =>
+                  updateCompartment(selectedComp.id, {
+                    position: [
+                      selectedComp.position[0],
+                      fromUnitInput(v, unit),
+                      selectedComp.position[2],
+                    ],
+                  })
+                }
+              />
+              <NumberField
+                label="Z"
+                value={toUnitInput(selectedComp.position[2], unit)}
+                step={unit === 'mm' ? 10 : 1}
+                onChange={(v) =>
+                  updateCompartment(selectedComp.id, {
+                    position: [
+                      selectedComp.position[0],
+                      selectedComp.position[1],
+                      fromUnitInput(v, unit),
+                    ],
+                  })
+                }
+              />
+            </div>
+
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-xs font-semibold text-white">Góc xoay (°)</span>
+              <div className="flex items-center gap-1">
+                {[0, 45, 90].map((deg) => (
+                  <button
+                    key={deg}
+                    type="button"
+                    onClick={() =>
+                      updateCompartment(selectedComp.id, {
+                        rotation: [selectedComp.rotation[0], deg, selectedComp.rotation[2]],
+                      })
+                    }
+                    className="rounded bg-[#1f242e] px-1.5 py-0.5 font-mono text-[10px] text-slate-300 transition hover:bg-cyan-500/20 hover:text-cyan-300"
+                  >
+                    Y {deg}°
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <NumberField
+                label="Rx"
+                value={selectedComp.rotation[0]}
+                step={5}
+                suffix="°"
+                onChange={(v) =>
+                  updateCompartment(selectedComp.id, {
+                    rotation: [v, selectedComp.rotation[1], selectedComp.rotation[2]],
+                  })
+                }
+              />
+              <NumberField
+                label="Ry"
+                value={selectedComp.rotation[1]}
+                step={5}
+                suffix="°"
+                onChange={(v) =>
+                  updateCompartment(selectedComp.id, {
+                    rotation: [selectedComp.rotation[0], v, selectedComp.rotation[2]],
+                  })
+                }
+              />
+              <NumberField
+                label="Rz"
+                value={selectedComp.rotation[2]}
+                step={5}
+                suffix="°"
+                onChange={(v) =>
+                  updateCompartment(selectedComp.id, {
+                    rotation: [selectedComp.rotation[0], selectedComp.rotation[1], v],
+                  })
+                }
+              />
+            </div>
+          </div>
+
+          {/* Link to moving part */}
+          <div className="space-y-1.5 border-t border-[#2a303d] pt-3.5">
+            <label className="block text-xs font-semibold text-white">
+              Gắn chuyển động theo bộ phận
+            </label>
+            <select
+              value={selectedComp.linkedPartId ?? ''}
+              onChange={(e) =>
+                updateCompartment(selectedComp.id, {
+                  linkedPartId: e.target.value || undefined,
+                })
+              }
+              className="w-full rounded-md border border-[#2a303d] bg-[#111317] px-2.5 py-1.5 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
+            >
+              <option value="">Cố định (không gắn bộ phận)</option>
+              {project.parts.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <p className="text-[10px] text-slate-400">
+              Khi mô phỏng, ngăn giấu người sẽ tự nâng/trượt đồng bộ cùng bộ phận được gắn.
+            </p>
           </div>
         </div>
       </aside>

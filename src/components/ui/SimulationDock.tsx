@@ -47,8 +47,14 @@ export function SimulationDock() {
 
   const blockedMotions = useMemo(() => {
     if (!collisionProtection) return [];
-    return evaluateSceneAtTime(project.parts, project.motionSteps, currentTime, true).blockedMotions;
-  }, [project.parts, project.motionSteps, currentTime, collisionProtection]);
+    return evaluateSceneAtTime(
+      project.parts,
+      project.motionSteps,
+      currentTime,
+      true,
+      project.compartments ?? []
+    ).blockedMotions;
+  }, [project.parts, project.motionSteps, project.compartments, currentTime, collisionProtection]);
 
   const handleTrackPointer = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();

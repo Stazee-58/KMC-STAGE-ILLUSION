@@ -9,6 +9,7 @@ import {
   Person,
   Ruler,
   ShieldCheck,
+  UserCircleDashed,
   Warning,
   Wrench,
 } from '@phosphor-icons/react';
@@ -18,6 +19,7 @@ import { useActiveProject, useProjectStore } from '../../store/useProjectStore';
 import type { CameraPreset } from '../../types/illusion';
 import { evaluateSceneAtTime } from '../../utils/collision';
 import { calculateProjectSummary, formatLength, formatWeight } from '../../utils/physics';
+import { CompartmentMesh } from './CompartmentMesh';
 import { DimensionGuides } from './DimensionGuides';
 import { HumanReference } from './HumanReference';
 import { PropPartMesh } from './PropPartMesh';
@@ -98,12 +100,16 @@ export function StageViewport() {
   const unit = useProjectStore((s) => s.unit);
   const selectedPartId = useProjectStore((s) => s.selectedPartId);
   const setSelectedPartId = useProjectStore((s) => s.setSelectedPartId);
+  const selectedCompartmentId = useProjectStore((s) => s.selectedCompartmentId);
+  const setSelectedCompartmentId = useProjectStore((s) => s.setSelectedCompartmentId);
   const xrayMode = useProjectStore((s) => s.xrayMode);
   const toggleXrayMode = useProjectStore((s) => s.toggleXrayMode);
   const showDimensions = useProjectStore((s) => s.showDimensions);
   const toggleShowDimensions = useProjectStore((s) => s.toggleShowDimensions);
   const showMannequin = useProjectStore((s) => s.showMannequin);
   const toggleShowMannequin = useProjectStore((s) => s.toggleShowMannequin);
+  const showCompartments = useProjectStore((s) => s.showCompartments);
+  const toggleShowCompartments = useProjectStore((s) => s.toggleShowCompartments);
   const collisionProtection = useProjectStore((s) => s.collisionProtection);
   const toggleCollisionProtection = useProjectStore((s) => s.toggleCollisionProtection);
   const collisionNotice = useProjectStore((s) => s.collisionNotice);
@@ -127,18 +133,23 @@ export function StageViewport() {
   );
 
   // Single authoritative scene evaluation & collision check per render/frame
+  const compartments = project.compartments ?? [];
   const sceneEval = useMemo(
     () =>
       evaluateSceneAtTime(
         project.parts,
         appMode === 'simulate' ? project.motionSteps : [],
         appMode === 'simulate' ? currentTime : 0,
-        collisionProtection
+        collisionProtection,
+        showCompartments ? compartments : []
       ),
-    [project.parts, project.motionSteps, appMode, currentTime, collisionProtection]
+    [project.parts, project.motionSteps, compartments, showCompartments, appMode, currentTime, collisionProtection]
   );
 
-  const overlapCount = sceneEval.collisions.length + sceneEval.floorViolations.length;
+  const overlapCount =
+    sceneEval.collisions.length +
+    sceneEval.floorViolations.length +
+    sceneEval.compartmentCollisions.length;
   const blockedCount = sceneEval.blockedMotions.length;
 
   // Place mannequin neatly beside the prop without overlapping
@@ -150,7 +161,10 @@ export function StageViewport() {
         shadows
         dpr={[1, 2]}
         camera={{ position: [2.5, 1.85, 3.2], fov: 42, near: 0.05, far: 40 }}
-        onPointerMissed={() => setSelectedPartId(null)}
+        onPointerMissed={() => {
+          setSelectedPartId(null);
+          setSelectedCompartmentId(null);
+        }}
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.1 }}
       >
         <color attach="background" args={['#0f1116']} />
@@ -249,6 +263,23 @@ export function StageViewport() {
             isColliding={sceneEval.collidingPartIds.has(part.id)}
           />
         ))}
+
+        {/* Hidden performer compartments */}
+        {showCompartments &&
+          compartments.map((comp) => (
+            <CompartmentMesh
+              key={comp.id}
+              compartment={comp}
+              evaluatedTransform={
+                sceneEval.compartmentTransforms[comp.id] ?? {
+                  position: comp.position,
+                  rotation: comp.rotation,
+                }
+              }
+              isSelected={comp.id === selectedCompartmentId}
+              isColliding={sceneEval.collidingCompartmentIds.has(comp.id)}
+            />
+          ))}
 
         {/* Scale Mannequin */}
         <HumanReference visible={showMannequin} offsetX={mannequinOffsetX} />
@@ -363,6 +394,19 @@ export function StageViewport() {
           </button>
           <button
             type="button"
+            onClick={toggleShowCompartments}
+            title="Hiện/ẩn các ngăn giấu người và diễn viên bên trong đạo cụ"
+            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+              showCompartments
+                ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40'
+                : 'text-slate-300 hover:bg-[#1f242e] hover:text-white'
+            }`}
+          >
+            <UserCircleDashed size={14} weight={showCompartments ? 'duotone' : 'regular'} />
+            Ngăn giấu
+          </button>
+          <button
+            type="button"
             onClick={toggleCollisionProtection}
             title="Khóa vật cản thực tế — ngăn tuyệt đối vật đi xuyên vật hoặc lún sàn"
             className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
@@ -426,7 +470,9 @@ export function StageViewport() {
             <Warning size={13} weight="fill" className="shrink-0 text-red-400" />
             <span>
               Xuyên vật ({overlapCount})
-              {sceneEval.collisions[0]
+              {sceneEval.compartmentCollisions[0]
+                ? `: ${sceneEval.compartmentCollisions[0].compartmentName} / ${sceneEval.compartmentCollisions[0].obstacleName}`
+                : sceneEval.collisions[0]
                 ? `: ${sceneEval.collisions[0].partAName} / ${sceneEval.collisions[0].partBName}`
                 : sceneEval.floorViolations[0]
                 ? `: ${sceneEval.floorViolations[0].partName} lún sàn`

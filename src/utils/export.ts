@@ -91,6 +91,7 @@ export function parseImportedProjectJson(rawText: string): IllusionProject {
     createdAt: now,
     updatedAt: now,
     parts: parsed.parts,
+    compartments: Array.isArray(parsed.compartments) ? parsed.compartments : [],
     motionSteps: Array.isArray(parsed.motionSteps) ? parsed.motionSteps : [],
   };
 }

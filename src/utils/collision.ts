@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import type { MotionStep, PropPart } from '../types/illusion';
+import type {
+  HiddenCompartment,
+  MotionStep,
+  PerformerPose,
+  PropPart,
+} from '../types/illusion';
 import { applyEasing, type EvaluatedTransform, getPivotOffsetCm } from './animation';
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -53,12 +58,160 @@ export interface BlockedMotion {
   obstacleName: string;
 }
 
+export interface CompartmentTransform {
+  position: [number, number, number];
+  rotation: [number, number, number];
+}
+
+export interface CompartmentCollision {
+  compartmentId: string;
+  compartmentName: string;
+  obstacleId: string;
+  obstacleName: string;
+  depthCm: number;
+}
+
+export interface CompartmentFitResult {
+  fits: boolean;
+  required: [number, number, number];
+  margins: [number, number, number];
+  issues: string[];
+}
+
+export const PERFORMER_POSE_META: Record<
+  PerformerPose,
+  {
+    label: string;
+    shortLabel: string;
+    description: string;
+    baseRequiredCm: [number, number, number]; // for 165 cm performer
+  }
+> = {
+  standing: {
+    label: 'Đứng thẳng',
+    shortLabel: 'Đứng',
+    description: 'Diễn viên đứng thẳng hoàn toàn bên trong tủ cao.',
+    baseRequiredCm: [42, 166, 28],
+  },
+  zig_zag_lean: {
+    label: 'Ép nghiêng chữ S (Zig-Zag)',
+    shortLabel: 'Chữ S',
+    description: 'Tư thế ép lưng/vai trong khoang hẹp sau tủ Zig-Zag.',
+    baseRequiredCm: [34, 164, 26],
+  },
+  crouched: {
+    label: 'Ngồi thu người',
+    shortLabel: 'Ngồi co',
+    description: 'Gập gối thu gọn người — chuẩn cho Sub Trunk và Hộp Gương.',
+    baseRequiredCm: [50, 56, 38],
+  },
+  lying: {
+    label: 'Nằm ẩn ngang',
+    shortLabel: 'Nằm',
+    description: 'Nằm ngang sát bệ sân khấu — chuẩn cho Bàn Bay / Đế ảo giác.',
+    baseRequiredCm: [158, 30, 42],
+  },
+};
+
+export function evaluateCompartmentFit(comp: HiddenCompartment): CompartmentFitResult {
+  const s = Math.max(0.75, Math.min(1.25, comp.performerHeightCm / 165));
+  const base = PERFORMER_POSE_META[comp.pose].baseRequiredCm;
+  const required: [number, number, number] = [
+    Math.round(base[0] * s * 10) / 10,
+    Math.round(base[1] * s * 10) / 10,
+    Math.round(base[2] * s * 10) / 10,
+  ];
+  const margins: [number, number, number] = [
+    Math.round((comp.dimensions[0] - required[0]) * 10) / 10,
+    Math.round((comp.dimensions[1] - required[1]) * 10) / 10,
+    Math.round((comp.dimensions[2] - required[2]) * 10) / 10,
+  ];
+  const issues: string[] = [];
+  if (margins[0] < 0) issues.push(`Thiếu rộng X (${Math.abs(margins[0]).toFixed(1)} cm)`);
+  if (margins[1] < 0) issues.push(`Thiếu cao Y (${Math.abs(margins[1]).toFixed(1)} cm)`);
+  if (margins[2] < 0) issues.push(`Thiếu sâu Z (${Math.abs(margins[2]).toFixed(1)} cm)`);
+  return {
+    fits: issues.length === 0,
+    required,
+    margins,
+    issues,
+  };
+}
+
+export function getCompartmentTransformAtTime(
+  comp: HiddenCompartment,
+  partMap: Map<string, PropPart>,
+  partTransforms: Record<string, EvaluatedTransform> | Map<string, EvaluatedTransform>
+): CompartmentTransform {
+  if (!comp.linkedPartId) {
+    return {
+      position: [...comp.position],
+      rotation: [...comp.rotation],
+    };
+  }
+  const basePart = partMap.get(comp.linkedPartId);
+  const tr =
+    partTransforms instanceof Map
+      ? partTransforms.get(comp.linkedPartId)
+      : partTransforms[comp.linkedPartId];
+  if (!basePart || !tr) {
+    return {
+      position: [...comp.position],
+      rotation: [...comp.rotation],
+    };
+  }
+  return {
+    position: [
+      comp.position[0] + (tr.position[0] - basePart.position[0]),
+      comp.position[1] + (tr.position[1] - basePart.position[1]),
+      comp.position[2] + (tr.position[2] - basePart.position[2]),
+    ],
+    rotation: [
+      comp.rotation[0] + (tr.rotation[0] - basePart.rotation[0]),
+      comp.rotation[1] + (tr.rotation[1] - basePart.rotation[1]),
+      comp.rotation[2] + (tr.rotation[2] - basePart.rotation[2]),
+    ],
+  };
+}
+
+export function getCompartmentCollider(
+  comp: HiddenCompartment,
+  transform: CompartmentTransform,
+  skinCm = DEFAULT_SKIN_CM
+): OBB {
+  const rotationEuler = new THREE.Euler(
+    transform.rotation[0] * DEG_TO_RAD,
+    transform.rotation[1] * DEG_TO_RAD,
+    transform.rotation[2] * DEG_TO_RAD,
+    'XYZ'
+  );
+  const ax = new THREE.Vector3(1, 0, 0).applyEuler(rotationEuler).normalize();
+  const ay = new THREE.Vector3(0, 1, 0).applyEuler(rotationEuler).normalize();
+  const az = new THREE.Vector3(0, 0, 1).applyEuler(rotationEuler).normalize();
+  return {
+    center: new THREE.Vector3(
+      transform.position[0],
+      transform.position[1],
+      transform.position[2]
+    ),
+    halfExtents: new THREE.Vector3(
+      Math.max(0.05, comp.dimensions[0] / 2 - skinCm),
+      Math.max(0.05, comp.dimensions[1] / 2 - skinCm),
+      Math.max(0.05, comp.dimensions[2] / 2 - skinCm)
+    ),
+    axes: [ax, ay, az],
+  };
+}
+
 export interface SceneEvaluationResult {
   transforms: Record<string, EvaluatedTransform>;
+  compartmentTransforms: Record<string, CompartmentTransform>;
   collisions: CollisionPair[];
   floorViolations: FloorViolation[];
+  compartmentCollisions: CompartmentCollision[];
   blockedMotions: BlockedMotion[];
   collidingPartIds: Set<string>;
+  collidingCompartmentIds: Set<string>;
 }
 
 /**
@@ -704,16 +857,189 @@ export function resolveAllCollisions(parts: PropPart[]): PropPart[] {
   return nextParts;
 }
 
+export function clampCompartmentPatch(
+  compartments: HiddenCompartment[],
+  parts: PropPart[],
+  targetId: string,
+  patch: Partial<HiddenCompartment>
+): { safePatch: Partial<HiddenCompartment>; blockedBy: string | null } {
+  const original = compartments.find((c) => c.id === targetId);
+  if (!original) return { safePatch: patch, blockedBy: null };
+
+  const affectsGeometry =
+    patch.position !== undefined ||
+    patch.rotation !== undefined ||
+    patch.dimensions !== undefined;
+  if (!affectsGeometry) return { safePatch: patch, blockedBy: null };
+
+  const candidate: HiddenCompartment = {
+    ...original,
+    ...patch,
+    dimensions: patch.dimensions
+      ? ([...patch.dimensions] as [number, number, number])
+      : ([...original.dimensions] as [number, number, number]),
+    position: patch.position
+      ? ([...patch.position] as [number, number, number])
+      : ([...original.position] as [number, number, number]),
+    rotation: patch.rotation
+      ? ([...patch.rotation] as [number, number, number])
+      : ([...original.rotation] as [number, number, number]),
+  };
+
+  let blockedBy: string | null = null;
+  const safePatch: Partial<HiddenCompartment> = { ...patch };
+
+  // Keep above stage floor
+  const floorObb = getCompartmentCollider(candidate, candidate, 0);
+  const minY = getObbMinY(floorObb);
+  if (minY < -0.02) {
+    candidate.position[1] = Math.round((candidate.position[1] - minY) * 10) / 10;
+    safePatch.position = [...candidate.position] as [number, number, number];
+    blockedBy = 'Mặt sàn sân khấu';
+  }
+
+  if (!candidate.visible) return { safePatch, blockedBy };
+
+  const obstacles = parts
+    .filter((p) => p.visible)
+    .map((p) => {
+      const obbs = getPartColliders(p, p);
+      return { part: p, obbs, aabb: mergeAabbs(obbs.map(getObbAabb)) };
+    });
+
+  const testComp = (compState: HiddenCompartment): { hit: boolean; name: string | null } => {
+    const obb = getCompartmentCollider(compState, compState);
+    const aabb = getObbAabb(obb);
+    if (aabb.minY < FLOOR_TOLERANCE_CM) {
+      return { hit: true, name: 'Mặt sàn sân khấu' };
+    }
+    for (const obs of obstacles) {
+      if (!aabbOverlaps(aabb, obs.aabb)) continue;
+      if (testCollidersOverlap([obb], obs.obbs).overlapping) {
+        return { hit: true, name: obs.part.name };
+      }
+    }
+    return { hit: false, name: null };
+  };
+
+  const samples = [0.25, 0.5, 0.75, 1.0];
+  let lastClear = 0;
+  let firstHit = -1;
+  let hitName: string | null = null;
+
+  for (const t of samples) {
+    const sampleComp: HiddenCompartment = {
+      ...candidate,
+      position: lerpTuple(original.position, candidate.position, t),
+      rotation: lerpTuple(original.rotation, candidate.rotation, t),
+      dimensions: lerpTuple(original.dimensions, candidate.dimensions, t),
+    };
+    const res = testComp(sampleComp);
+    if (res.hit) {
+      firstHit = t;
+      hitName = res.name;
+      break;
+    }
+    lastClear = t;
+  }
+
+  if (firstHit === -1) return { safePatch, blockedBy };
+
+  let lo = lastClear;
+  let hi = firstHit;
+  for (let iter = 0; iter < BINARY_SEARCH_STEPS; iter++) {
+    const mid = (lo + hi) / 2;
+    const midComp: HiddenCompartment = {
+      ...candidate,
+      position: lerpTuple(original.position, candidate.position, mid),
+      rotation: lerpTuple(original.rotation, candidate.rotation, mid),
+      dimensions: lerpTuple(original.dimensions, candidate.dimensions, mid),
+    };
+    const res = testComp(midComp);
+    if (res.hit) {
+      hi = mid;
+      hitName = res.name ?? hitName;
+    } else {
+      lo = mid;
+    }
+  }
+
+  if (patch.position !== undefined) {
+    safePatch.position = roundTuple(lerpTuple(original.position, candidate.position, lo));
+  }
+  if (patch.rotation !== undefined) {
+    safePatch.rotation = roundTuple(lerpTuple(original.rotation, candidate.rotation, lo));
+  }
+  if (patch.dimensions !== undefined) {
+    safePatch.dimensions = roundTuple(lerpTuple(original.dimensions, candidate.dimensions, lo));
+  }
+
+  return { safePatch, blockedBy: hitName ?? blockedBy ?? 'vật cản khác' };
+}
+
+export function findClearCompartmentSpawn(
+  parts: PropPart[],
+  compartments: HiddenCompartment[],
+  candidate: HiddenCompartment
+): [number, number, number] {
+  const basePos: [number, number, number] = [...candidate.position];
+  const minY = getObbMinY(getCompartmentCollider(candidate, candidate, 0));
+  if (minY < 0) basePos[1] = Math.round((basePos[1] - minY) * 10) / 10;
+
+  const partObs = parts
+    .filter((p) => p.visible)
+    .map((p) => {
+      const obbs = getPartColliders(p, p);
+      return { obbs, aabb: mergeAabbs(obbs.map(getObbAabb)) };
+    });
+  const compObs = compartments
+    .filter((c) => c.visible)
+    .map((c) => {
+      const obb = getCompartmentCollider(c, c);
+      return { obbs: [obb], aabb: getObbAabb(obb) };
+    });
+  const allObs = [...partObs, ...compObs];
+
+  const isFree = (pos: [number, number, number]): boolean => {
+    const obb = getCompartmentCollider(candidate, { position: pos, rotation: candidate.rotation });
+    const aabb = getObbAabb(obb);
+    if (aabb.minY < FLOOR_TOLERANCE_CM) return false;
+    for (const obs of allObs) {
+      if (!aabbOverlaps(aabb, obs.aabb)) continue;
+      if (testCollidersOverlap([obb], obs.obbs).overlapping) return false;
+    }
+    return true;
+  };
+
+  if (isFree(basePos)) return roundTuple(basePos);
+
+  const stepX = Math.max(40, candidate.dimensions[0] * 0.65);
+  const stepZ = Math.max(40, candidate.dimensions[2] * 0.65);
+  for (let ring = 1; ring <= 10; ring++) {
+    const pts: Array<[number, number, number]> = [
+      [basePos[0] + ring * stepX, basePos[1], basePos[2]],
+      [basePos[0] - ring * stepX, basePos[1], basePos[2]],
+      [basePos[0], basePos[1], basePos[2] - ring * stepZ],
+      [basePos[0], basePos[1], basePos[2] + ring * stepZ],
+    ];
+    for (const pt of pts) {
+      if (isFree(pt)) return roundTuple(pt);
+    }
+  }
+  return roundTuple(basePos);
+}
+
 /**
- * Evaluates the entire stage prop scene at a given simulation time.
- * When `preventCollisions` is true, every motion step sweeps its moving group
- * against static/external obstacles and the stage floor so nothing tunnels or clips.
+ * Evaluates the entire stage prop scene (parts + hidden performer compartments)
+ * at a given simulation time. When `preventCollisions` is true, moving batches
+ * sweep against external parts, unlinked hidden compartments, and the stage floor.
  */
 export function evaluateSceneAtTime(
   parts: PropPart[],
   steps: MotionStep[],
   time: number,
-  preventCollisions: boolean
+  preventCollisions: boolean,
+  compartments: HiddenCompartment[] = []
 ): SceneEvaluationResult {
   const transforms: Record<string, EvaluatedTransform> = {};
   const partMap = new Map<string, PropPart>();
@@ -784,6 +1110,12 @@ export function evaluateSceneAtTime(
     const movingIds = Array.from(movingSet);
     if (movingIds.length === 0) continue;
 
+    // Identify compartments riding with this moving batch vs stationary protected compartments
+    const ridingCompartments = compartments.filter(
+      (c) => c.visible && c.linkedPartId && movingSet.has(c.linkedPartId)
+    );
+    const ridingCompSet = new Set(ridingCompartments.map((c) => c.id));
+
     // Snapshot base transforms before this batch
     const baseTransforms = new Map<string, EvaluatedTransform>();
     for (const pid of movingIds) {
@@ -833,18 +1165,34 @@ export function evaluateSceneAtTime(
     }
 
     // Build obstacle list from all active parts outside this moving batch
-    const obstacles: Array<{ part: PropPart; obbs: OBB[]; aabb: AABB }> = [];
+    const obstacles: Array<{ id: string; name: string; obbs: OBB[]; aabb: AABB }> = [];
     for (const part of parts) {
       if (movingSet.has(part.id)) continue;
       const tr = transforms[part.id];
       if (!isPartActiveCollider(part, tr)) continue;
       const obbs = getPartColliders(part, tr);
-      obstacles.push({ part, obbs, aabb: mergeAabbs(obbs.map(getObbAabb)) });
+      obstacles.push({ id: part.id, name: part.name, obbs, aabb: mergeAabbs(obbs.map(getObbAabb)) });
     }
+
+    // Protect all unlinked visible hidden compartments as solid no-clip obstacles
+    const staticCompObstacles: Array<{ id: string; name: string; obbs: OBB[]; aabb: AABB }> = [];
+    for (const comp of compartments) {
+      if (!comp.visible || ridingCompSet.has(comp.id)) continue;
+      const ctr = getCompartmentTransformAtTime(comp, partMap, transforms);
+      const obb = getCompartmentCollider(comp, ctr);
+      staticCompObstacles.push({
+        id: comp.id,
+        name: comp.name,
+        obbs: [obb],
+        aabb: getObbAabb(obb),
+      });
+    }
+
+    const allObstacles = [...obstacles, ...staticCompObstacles];
 
     const checkGroupAt = (
       scale: number
-    ): { hit: boolean; step?: MotionStep; movingPart?: PropPart; obstacleId?: string; obstacleName?: string } => {
+    ): { hit: boolean; step?: MotionStep; movingPartId?: string; movingPartName?: string; obstacleId?: string; obstacleName?: string } => {
       const computed = computeBatchTransform(scale);
       for (const pid of movingIds) {
         const part = partMap.get(pid)!;
@@ -859,31 +1207,73 @@ export function evaluateSceneAtTime(
           return {
             hit: true,
             step: ownerStep,
-            movingPart: part,
+            movingPartId: part.id,
+            movingPartName: part.name,
+            obstacleId: '__floor__',
+            obstacleName: 'Mặt sàn sân khấu',
+          };
+        }
+        for (const obs of allObstacles) {
+          if (!aabbOverlaps(aabb, obs.aabb)) continue;
+          if (testCollidersOverlap(obbs, obs.obbs).overlapping) {
+            return {
+              hit: true,
+              step: ownerStep,
+              movingPartId: part.id,
+              movingPartName: part.name,
+              obstacleId: obs.id,
+              obstacleName: obs.name,
+            };
+          }
+        }
+      }
+
+      // Sweep any compartment riding on a moving part against external walls/lids/floor
+      for (const comp of ridingCompartments) {
+        const ctr = getCompartmentTransformAtTime(comp, partMap, computed);
+        const obb = getCompartmentCollider(comp, ctr);
+        const aabb = getObbAabb(obb);
+        const ownerStep =
+          stepEntries.find((e) => comp.linkedPartId && e.validIds.includes(comp.linkedPartId))?.step ??
+          batch[0];
+        if (aabb.minY < FLOOR_TOLERANCE_CM) {
+          return {
+            hit: true,
+            step: ownerStep,
+            movingPartId: comp.id,
+            movingPartName: comp.name,
             obstacleId: '__floor__',
             obstacleName: 'Mặt sàn sân khấu',
           };
         }
         for (const obs of obstacles) {
           if (!aabbOverlaps(aabb, obs.aabb)) continue;
-          if (testCollidersOverlap(obbs, obs.obbs).overlapping) {
+          if (testCollidersOverlap([obb], obs.obbs).overlapping) {
             return {
               hit: true,
               step: ownerStep,
-              movingPart: part,
-              obstacleId: obs.part.id,
-              obstacleName: obs.part.name,
+              movingPartId: comp.id,
+              movingPartName: comp.name,
+              obstacleId: obs.id,
+              obstacleName: obs.name,
             };
           }
         }
       }
+
       return { hit: false };
     };
 
     const samples = [0.25, 0.5, 0.75, 1.0];
     let lastClear = 0;
     let firstHit = -1;
-    let hitInfo: { step?: MotionStep; movingPart?: PropPart; obstacleId?: string; obstacleName?: string } | null = null;
+    let hitInfo: {
+      step?: MotionStep;
+      movingPartId?: string;
+      movingPartName?: string;
+      obstacleId?: string;
+      obstacleName?: string;
+    } | null = null;
 
     for (const sp of samples) {
       const res = checkGroupAt(sp);
@@ -915,12 +1305,12 @@ export function evaluateSceneAtTime(
     }
 
     applyScale(lo);
-    if (hitInfo?.movingPart && hitInfo.obstacleId && hitInfo.obstacleName && hitInfo.step) {
+    if (hitInfo?.movingPartId && hitInfo.movingPartName && hitInfo.obstacleId && hitInfo.obstacleName && hitInfo.step) {
       blockedMotions.push({
         stepId: hitInfo.step.id,
         stepName: hitInfo.step.name,
-        movingPartId: hitInfo.movingPart.id,
-        movingPartName: hitInfo.movingPart.name,
+        movingPartId: hitInfo.movingPartId,
+        movingPartName: hitInfo.movingPartName,
         obstacleId: hitInfo.obstacleId,
         obstacleName: hitInfo.obstacleName,
       });
@@ -928,12 +1318,57 @@ export function evaluateSceneAtTime(
   }
 
   const detection = detectSceneCollisions(parts, transforms);
+  const compartmentTransforms: Record<string, CompartmentTransform> = {};
+  const compartmentCollisions: CompartmentCollision[] = [];
+  const collidingCompartmentIds = new Set<string>();
+
+  for (const comp of compartments) {
+    const ctr = getCompartmentTransformAtTime(comp, partMap, transforms);
+    compartmentTransforms[comp.id] = ctr;
+    if (!comp.visible) continue;
+
+    const compObb = getCompartmentCollider(comp, ctr);
+    const compAabb = getObbAabb(compObb);
+    if (compAabb.minY < FLOOR_TOLERANCE_CM) {
+      compartmentCollisions.push({
+        compartmentId: comp.id,
+        compartmentName: comp.name,
+        obstacleId: '__floor__',
+        obstacleName: 'Mặt sàn sân khấu',
+        depthCm: Math.round(-compAabb.minY * 10) / 10,
+      });
+      collidingCompartmentIds.add(comp.id);
+    }
+
+    for (const part of parts) {
+      const tr = transforms[part.id];
+      if (!isPartActiveCollider(part, tr)) continue;
+      const partObbs = getPartColliders(part, tr);
+      const partAabb = mergeAabbs(partObbs.map(getObbAabb));
+      if (!aabbOverlaps(compAabb, partAabb)) continue;
+      const res = testCollidersOverlap([compObb], partObbs);
+      if (res.overlapping) {
+        compartmentCollisions.push({
+          compartmentId: comp.id,
+          compartmentName: comp.name,
+          obstacleId: part.id,
+          obstacleName: part.name,
+          depthCm: Math.round(res.depthCm * 10) / 10,
+        });
+        collidingCompartmentIds.add(comp.id);
+        detection.collidingPartIds.add(part.id);
+      }
+    }
+  }
 
   return {
     transforms,
+    compartmentTransforms,
     collisions: detection.collisions,
     floorViolations: detection.floorViolations,
+    compartmentCollisions,
     blockedMotions,
     collidingPartIds: detection.collidingPartIds,
+    collidingCompartmentIds,
   };
 }
