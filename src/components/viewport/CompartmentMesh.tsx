@@ -282,7 +282,7 @@ export function CompartmentMesh({
 
         {/* Compact status badge */}
         {showBadge && (
-          <Html position={[0, h / 2 + 0.14, 0]} center distanceFactor={6}>
+          <Html position={[0, h / 2 + 0.14, 0]} center zIndexRange={[10, 0]}>
             <div
               className={`pointer-events-none select-none whitespace-nowrap rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium shadow-lg backdrop-blur-sm ${
                 isColliding

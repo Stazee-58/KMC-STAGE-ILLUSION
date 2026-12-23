@@ -156,7 +156,7 @@ export function StageViewport() {
   const mannequinOffsetX = Math.min(-1.15, summary.bounds.min[0] / 100 - 0.65);
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#0f1116]">
+    <div className="relative isolate z-0 h-full w-full overflow-hidden bg-[#0f1116]">
       <Canvas
         shadows
         dpr={[1, 2]}
@@ -307,7 +307,7 @@ export function StageViewport() {
       </Canvas>
 
       {/* Top-Left Floating Viewport Controls */}
-      <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap items-center gap-2">
+      <div className="pointer-events-none absolute left-3 top-3 z-20 flex flex-wrap items-center gap-2">
         {appMode === 'design' && (
           <div className="pointer-events-auto flex items-center gap-0.5 rounded-lg border border-[#2a303d] bg-[#171a21]/92 p-1 backdrop-blur-md">
             <button
@@ -429,7 +429,7 @@ export function StageViewport() {
       )}
 
       {/* Top-Right Compact Spec & Collision Status Badges */}
-      <div className="pointer-events-none absolute right-3 top-3 flex flex-col items-end gap-1.5">
+      <div className="pointer-events-none absolute right-3 top-3 z-20 flex flex-col items-end gap-1.5">
         <div className="flex items-center gap-3 rounded-lg border border-[#2a303d] bg-[#171a21]/90 px-3 py-1.5 font-mono text-[11px] backdrop-blur-md tabular-nums">
           <div className="text-slate-400">
             D×C×R{' '}
@@ -493,13 +493,13 @@ export function StageViewport() {
       </div>
 
       {/* Bottom-Left subtle audience orientation cue */}
-      <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 rounded-md border border-[#2a303d]/80 bg-[#171a21]/80 px-2.5 py-1 text-[11px] text-slate-400 backdrop-blur-sm">
+      <div className="pointer-events-none absolute bottom-3 left-3 z-20 flex items-center gap-2 rounded-md border border-[#2a303d]/80 bg-[#171a21]/80 px-2.5 py-1 text-[11px] text-slate-400 backdrop-blur-sm">
         <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400" />
         Vạch vàng: hướng <span className="font-medium text-slate-200">Khán giả</span>
       </div>
 
       {/* Bottom-Right Camera Presets */}
-      <div className="absolute bottom-3 right-3 flex items-center gap-0.5 rounded-lg border border-[#2a303d] bg-[#171a21]/92 p-1 backdrop-blur-md">
+      <div className="absolute bottom-3 right-3 z-20 flex items-center gap-0.5 rounded-lg border border-[#2a303d] bg-[#171a21]/92 p-1 backdrop-blur-md">
         {(Object.keys(CAMERA_PRESETS) as CameraPreset[]).map((key) => (
           <button
             key={key}

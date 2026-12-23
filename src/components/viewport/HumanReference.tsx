@@ -79,7 +79,7 @@ export function HumanReference({ visible, offsetX = -1.25 }: HumanReferenceProps
         color="#94a3b8"
         lineWidth={1}
       />
-      <Html position={[-0.33, 1.78, 0]} center distanceFactor={6}>
+      <Html position={[-0.33, 1.78, 0]} center zIndexRange={[10, 0]}>
         <div className="pointer-events-none select-none whitespace-nowrap rounded border border-slate-700/80 bg-[#171a21]/90 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 backdrop-blur-sm">
           170 cm
         </div>

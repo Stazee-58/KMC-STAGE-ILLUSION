@@ -52,7 +52,7 @@ export function DimensionGuides({ visible, parts, selectedPart, unit }: Dimensio
         color={lineColor}
         lineWidth={1.5}
       />
-      <Html position={[midX, 0.05, maxZ + pad + 0.06]} center distanceFactor={6}>
+      <Html position={[midX, 0.05, maxZ + pad + 0.06]} center zIndexRange={[10, 0]}>
         <div className="pointer-events-none select-none whitespace-nowrap rounded border border-amber-500/40 bg-[#111317]/90 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-300 tabular-nums">
           Dài: {formatLength(sizeW, unit)}
         </div>
@@ -83,7 +83,7 @@ export function DimensionGuides({ visible, parts, selectedPart, unit }: Dimensio
         color={tickColor}
         lineWidth={1.2}
       />
-      <Html position={[maxX + pad + 0.08, 0.05, midZ]} center distanceFactor={6}>
+      <Html position={[maxX + pad + 0.08, 0.05, midZ]} center zIndexRange={[10, 0]}>
         <div className="pointer-events-none select-none whitespace-nowrap rounded border border-slate-600/80 bg-[#111317]/90 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums">
           Sâu: {formatLength(sizeD, unit)}
         </div>
@@ -106,7 +106,7 @@ export function DimensionGuides({ visible, parts, selectedPart, unit }: Dimensio
         color={lineColor}
         lineWidth={1.5}
       />
-      <Html position={[maxX + pad + 0.14, midY, maxZ + pad]} center distanceFactor={6}>
+      <Html position={[maxX + pad + 0.14, midY, maxZ + pad]} center zIndexRange={[10, 0]}>
         <div className="pointer-events-none select-none whitespace-nowrap rounded border border-amber-500/40 bg-[#111317]/90 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-300 tabular-nums">
           Cao: {formatLength(sizeH, unit)}
         </div>
@@ -121,7 +121,7 @@ export function DimensionGuides({ visible, parts, selectedPart, unit }: Dimensio
             selectedPart.position[2] / 100,
           ]}
           center
-          distanceFactor={5.5}
+          zIndexRange={[10, 0]}
         >
           <div className="pointer-events-none select-none whitespace-nowrap rounded-md border border-amber-400/60 bg-[#171a21]/95 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-100 shadow-lg tabular-nums">
             <span className="text-amber-400">{selectedPart.name}</span>
